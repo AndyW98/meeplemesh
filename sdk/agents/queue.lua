@@ -24,6 +24,11 @@
 --   * Prompts are built only by sdk/security/observation.lua from
 --     adapter.observe(seat) and adapter.legalActions(seat). Nothing here takes
 --     a state table.
+--   * The optional rules_for(seat, { id, kind, instruction }) hook (issue #9)
+--     may return bounded rulebook excerpts, a list of { heading?, text }. The
+--     hook sees only the seat and those decision fields, never the state or
+--     the observation, and the rulebook text is untrusted: build_messages
+--     frames it as reference only and sanitises/bounds it.
 --   * Before applying, the revision must still equal the expected revision
 --     and the idempotency key must be new. The queue bumps the counter
 --     (sdk/state/revision.lua) after every applied action; when an adapter
@@ -68,7 +73,9 @@ end
 -- options: adapter (observe, legalActions, validate, apply), revision
 -- (get/bump/set; see sdk/state/revision.lua), on_event(event) (optional),
 -- log (sdk/agents/log.lua instance, optional), timer ({ after(seconds, fn) -> id,
--- cancel(id) }, default TTS Wait; false = no decision timeouts), clock() (seconds, default Time.time/os.time).
+-- cancel(id) }, default TTS Wait; false = no decision timeouts), clock() (seconds, default Time.time/os.time),
+-- rules_for(seat, { id, kind, instruction }) (optional; returns a list of
+-- { heading?, text } rulebook excerpts for the prompt, or nothing; untrusted).
 function M.new(options)
     options = options or {}
     local adapter = options.adapter
@@ -81,6 +88,8 @@ function M.new(options)
     local rev = options.revision
     assert(type(rev) == "table" and type(rev.get) == "function" and type(rev.bump) == "function",
         "queue needs a revision with get() and bump()")
+    local rules_for = options.rules_for
+    assert(rules_for == nil or type(rules_for) == "function", "queue needs rules_for() or nil")
     return setmetatable({
         adapter = adapter,
         revision = rev,
@@ -88,6 +97,7 @@ function M.new(options)
         log = options.log or agent_log.new({ clock = options.clock }),
         timer = timer,
         clock = options.clock or default_clock,
+        rules_for = rules_for,
         sessions = {},
         lanes = { priority = {}, normal = {} },
         decisions = {},   -- id -> decision (pending, in flight or awaiting a human)
@@ -266,6 +276,17 @@ function Queue:send(d)
     end
 end
 
+-- Cheap shape check for a rules_for() result (issue #9) so a malformed hook
+-- output cannot make build_messages raise (which would hand the decision to a
+-- human): every item must be a table with a string text.
+local function usable_rules(r)
+    if type(r) ~= "table" then return false end
+    for _, item in ipairs(r) do
+        if type(item) ~= "table" or type(item.text) ~= "string" then return false end
+    end
+    return true
+end
+
 function Queue:send_attempt(d)
     local s = self.sessions[d.seat]
     local view = observation.capture(self.adapter, d.seat)
@@ -273,12 +294,20 @@ function Queue:send_attempt(d)
         self:await_human(d, "observe_failed")
         return
     end
+    -- Optional, untrusted rulebook excerpts (issue #9). The hook receives only
+    -- the seat and this decision's id/kind/instruction, never the state.
+    local rules = nil
+    if self.rules_for then
+        local ok, r = pcall(self.rules_for, d.seat, { id = d.id, kind = d.kind, instruction = d.instruction })
+        if ok and usable_rules(r) then rules = r end
+    end
     local messages = observation.build_messages(view, {
         system_prompt = s.system_prompt,
         kind = d.kind,
         instruction = d.instruction,
         feedback = d.feedback,
         memory = s:memory(),
+        rules = rules,
     })
 
     self.next_request = self.next_request + 1
