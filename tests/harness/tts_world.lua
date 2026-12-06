@@ -4,9 +4,9 @@
 -- tests/stubs/tts_ui.lua (UI, Player). Installs the object globals the
 -- tic-tac-toe board driver uses, imitating the documented API (audit IDs in
 -- docs/developer/tts-api-audit.md):
---   spawnObject(params) -> object; GUID reliable only once the spawn
---     callback ran (OBJ-1); callback_function(obj) runs one frame later
---     through Wait.frames (timing in TTS is undocumented).
+--   spawnObject(params) -> object; `spawning` is true and the GUID not
+--     reliable until the spawn callback ran (OBJ-1); callback_function(obj)
+--     runs one frame later through Wait.frames (timing in TTS is undocumented).
 --   getObjectFromGUID(guid) -> object or nil (OBJ-3); getAllObjects().
 --   Object: getGUID, getPosition, setPosition, setPositionSmooth (instant
 --     here: TTS timing is undocumented, OBJ-13), setRotation, setLock,
@@ -78,15 +78,15 @@ function World:spawn(params)
     self.spawned = self.spawned + 1
     local obj = self:make_object(params)
     self.objects[obj.guid] = obj
-    local callback = params.callback_function
-    if callback then
-        if self.instant_callbacks then
-            callback(obj)
-        else
-            self.env.wait.frames(function()
-                if self.objects[obj.guid] then callback(obj) end
-            end, 1)
-        end
+    local callback = params.callback_function or function() end
+    if self.instant_callbacks then
+        callback(obj)
+    else
+        obj.spawning = true -- the GUID is reliable only once spawning ends (OBJ-1)
+        self.env.wait.frames(function()
+            obj.spawning = false
+            if self.objects[obj.guid] then callback(obj) end
+        end, 1)
     end
     return obj
 end

@@ -66,7 +66,9 @@ local function scan(api)
     if not ok or type(objects) ~= "table" then return list end
     for _, obj in ipairs(objects) do
         local okm, memo = pcall(function() return obj.memo end)
-        if okm and layout.key_from_memo(memo) then
+        -- Skip objects still spawning: their GUID is not reliable yet (audit OBJ-1).
+        local oks, spawning = pcall(function() return obj.spawning end)
+        if okm and layout.key_from_memo(memo) and not (oks and spawning == true) then
             local okg, guid = pcall(obj.getGUID)
             local okp, pos = pcall(obj.getPosition)
             if okg and type(guid) == "string" then
