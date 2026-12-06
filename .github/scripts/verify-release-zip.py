@@ -92,10 +92,14 @@ def verify(dist, version=None):
             return errors
         expected = {prefix + "manifest.json", prefix + "INSTALL.md"}
         for target in manifest.get("targets", []):
-            entry = prefix + target["file"]
-            expected.add(entry)
-            if entry in zf.namelist() and sha256(zf.read(entry)) != target["sha256"]:
-                errors.append("%s does not match manifest checksum" % entry)
+            # Each target ships its script and, optionally, its UI XML (manifest "ui").
+            for item in (target, target.get("ui")):
+                if not item:
+                    continue
+                entry = prefix + item["file"]
+                expected.add(entry)
+                if entry in zf.namelist() and sha256(zf.read(entry)) != item["sha256"]:
+                    errors.append("%s does not match manifest checksum" % entry)
         actual = {i.filename for i in entries}
         for name in sorted(actual - expected):
             errors.append("not in expected file list: %s" % name)

@@ -52,10 +52,10 @@ forbidden: ## Fail if saves, keys, caches or rulebooks are tracked
 check: forbidden lint test build ## Everything CI needs: forbidden files, lint, tests, build
 
 deploy: build ## Push build/mod/global.lua into the loaded LOCAL dev save (loopback editor API)
-	$(PYTHON) tools/deploy/tts_deploy.py --bundle $(BUILD_DIR)/global.lua
+	$(PYTHON) tools/deploy/tts_deploy.py --bundle $(BUILD_DIR)/global.lua --ui $(BUILD_DIR)/global.xml
 
 deploy-dry-run: build ## Fetch scripts from TTS and report what deploy would change
-	$(PYTHON) tools/deploy/tts_deploy.py --bundle $(BUILD_DIR)/global.lua --dry-run
+	$(PYTHON) tools/deploy/tts_deploy.py --bundle $(BUILD_DIR)/global.lua --ui $(BUILD_DIR)/global.xml --dry-run
 
 release: ## Build release assets into dist/ (VERSION= required, e.g. make release VERSION=1.2.3)
 	@if [ "$(VERSION)" = "0.0.0-dev" ]; then echo "set VERSION, e.g. make release VERSION=1.2.3" >&2; exit 2; fi
