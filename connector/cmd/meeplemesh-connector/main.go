@@ -42,6 +42,7 @@ func run() int {
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("meeplemesh-connector", version)
+		fmt.Println("Third-party licence notices: THIRD_PARTY_NOTICES.txt, next to this program in its release download.")
 		return 0
 	}
 
