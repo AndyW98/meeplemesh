@@ -44,8 +44,9 @@ The complete SDK foundation for MeepleMesh, per the
 ## Branch and merge flow (as executed)
 
 Per the owner's 2026-12-06 decision this iteration finished **git-only**: no further PR pages,
-local merges and pushes, issue closure by command list (the agent session had git/SSH access but
-no GitHub API token).
+local merges and pushes. The issue closures and their reconciliation comments were posted through
+the GitHub API with an owner-supplied token during the session (the session itself had git/SSH
+push access only until then).
 
 ```
 main (d2ca27c)
