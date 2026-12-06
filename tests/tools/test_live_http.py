@@ -132,10 +132,14 @@ class PostTests(unittest.TestCase):
         self.assertNotIn(DUMMY, result["error"])
 
     def test_refuses_unsafe_urls_before_any_request(self):
-        for url in ("ftp://127.0.0.1/x", "http://user:pw@127.0.0.1/x", "http://127.0.0.1/x?k=v", "file:///etc/passwd"):
-            result = http_post.post(url, b"{}", DUMMY)
-            self.assertEqual(0, result["status"], url)
-            self.assertTrue(result["error"], url)
+        with Server() as srv:
+            host = "127.0.0.1:%d" % srv.port
+            for url in ("ftp://%s/x" % host, "http://user:pw@%s/x" % host, "http://%s/x?k=v" % host,
+                        "http://%s/x#frag" % host, "file:///etc/passwd"):
+                result = http_post.post(url, b"{}", DUMMY)
+                self.assertEqual(0, result["status"], url)
+                self.assertTrue(result["error"], url)
+            self.assertEqual([], Recorder.seen)  # nothing reached the server
 
     def test_redact_removes_key_and_key_shapes(self):
         text = http_post.redact("x Bearer abcdefgh12345 y sk-abcdefgh1234 z %s" % DUMMY, DUMMY)
