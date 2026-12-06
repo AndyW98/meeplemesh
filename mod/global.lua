@@ -8,6 +8,7 @@
 local version = require("sdk.version")
 local host_panel = require("sdk.ui.host_panel")
 local connect_flow = require("sdk.ui.connect_flow")
+local adjudication_section = require("sdk.ui.adjudication_section")
 local persist = require("sdk.state.persist")
 
 -- In-TTS API key entry (audit D12): OFF until probe P07 shows that text typed
@@ -25,6 +26,10 @@ local test_connection = require("sdk.providers").test_connection
 local panel = nil
 -- Guided "Connect a model" setup (#37): a section of the panel.
 local flow = nil
+-- The host adjudication queue (sdk/board/adjudicate.lua); stays nil until a
+-- game adapter runs in the Global script (later issue), so the section for
+-- disputed moves stays hidden.
+local adjudicator = nil
 
 -- Save-file state (issue #8, sdk/state/persist.lua): the untouched text of a
 -- save written by a newer MeepleMesh (never overwritten), the text a failed
@@ -101,6 +106,9 @@ function onLoad(script_state)
     })
     flow = connect_flow.new({ saved = sections.connector })
     panel:add_section(flow:section())
+    panel:add_section(adjudication_section.new({
+        get_queue = function() return adjudicator end,
+    }))
     panel:render()
     -- Connector mode: find the Connector again (it may have moved to another port).
     flow:refresh_on_load(panel)
