@@ -181,6 +181,11 @@ lua5.2 tests/harness/run_tictactoe.lua --seed 4 --games 20 --mistakes 30 --save-
 | Save mid-game, load: pieces stay, the AI waits for **Start AI**, no late move lands | not yet run |
 | Scripted piece moves do not trigger rejections (EVT-15, probe P10) | not yet run |
 | Nothing private in chat, logs or the save | not yet run |
+| Pull the network (or block the endpoint) while the AI thinks: after the retries the panel says the service is not answering; reconnect, **Retry AI move**, the game goes on unchanged (#12) | not yet run |
+| Stop the Connector mid-game: same message; start it again, **Retry AI move** (#12) | not yet run |
+| Save and load (and rewind) while an AI request is in flight: no late move lands, the AI waits for **Start AI** (#12) | not yet run |
+| A wrong API key: the panel and host chat say to check the key; nothing is retried; no key text appears anywhere (#12) | not yet run |
+| A slow model with a longer host timeout is not cut off at 60 s (#12) | not yet run |
 
 ## Adding another game
 
