@@ -44,7 +44,9 @@ class PackageTest(unittest.TestCase):
             build_dir, dist = build_and_package(tmp)
             with zipfile.ZipFile(os.path.join(dist, "meeplemesh-1.2.3.zip")) as zf:
                 self.assertEqual(["meeplemesh-1.2.3/INSTALL.md", "meeplemesh-1.2.3/global.lua",
-                                  "meeplemesh-1.2.3/manifest.json"], zf.namelist())
+                                  "meeplemesh-1.2.3/global.xml", "meeplemesh-1.2.3/manifest.json"], zf.namelist())
+                self.assertEqual(read_bytes(os.path.join(build_dir, "global.xml")),
+                                 zf.read("meeplemesh-1.2.3/global.xml"))
                 self.assertEqual(read_bytes(os.path.join(build_dir, "global.lua")),
                                  zf.read("meeplemesh-1.2.3/global.lua"))
                 notes = zf.read("meeplemesh-1.2.3/INSTALL.md").decode("utf-8")
