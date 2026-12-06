@@ -15,6 +15,9 @@ LUACHECK_VERSION="1.1.2-1"
 LUACOV_VERSION="0.17.0-1"
 # luacov.reporter.html requires datafile, but luacov's rockspec does not declare it.
 DATAFILE_VERSION="0.11-1"
+# datafile locates luacov's HTML assets through LuaRocks' own Lua modules. Some
+# distro luarocks packages ship those only for their default Lua, not 5.2.
+LUAROCKS_ROCK_VERSION="3.8.0-1"
 APT_PACKAGES=(lua5.2 liblua5.2-dev luarocks build-essential unzip)
 
 check_only=0
@@ -81,8 +84,9 @@ rock busted "$BUSTED_VERSION"
 rock luacheck "$LUACHECK_VERSION"
 rock luacov "$LUACOV_VERSION"
 rock datafile "$DATAFILE_VERSION"
+if ! lua_module luarocks.core.cfg 2>/dev/null; then
+    rock luarocks "$LUAROCKS_ROCK_VERSION"
+fi
 
 check_all
-lua5.2 scripts/diag-luarocks.lua || true  # TEMP diagnostic
-ls -la /usr/local/lib/luarocks/rocks-5.2/ | head -5 || true  # TEMP
 exit $missing
