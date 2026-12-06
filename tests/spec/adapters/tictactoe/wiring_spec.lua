@@ -206,6 +206,7 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
         _G.onLoad(saved)
         s.advance(0)
         assert.equal("Start AI", s.ui.values.mm_ttt_ai)   -- restored paused (D15)
+        assert.is_true(s.model.handles[1].cancelled)        -- the old request was cancelled at load
         assert.equal(1, s.model.release())                  -- the late reply arrives now
         local _, board, revision2 = harness.state_of(s)
         assert.equal(revision, revision2)                   -- ...and changed nothing

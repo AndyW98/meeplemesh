@@ -76,7 +76,7 @@ end
 function M.scripted_model(options)
     options = options or {}
     local rng = assert(rng_mod.new(options.seed or 1))
-    local model = { requests = 0, answers = 0, mistakes_made = 0, held = {}, MOCK = true }
+    local model = { requests = 0, answers = 0, mistakes_made = 0, held = {}, handles = {}, MOCK = true }
 
     local function answer(request)
         local ok, body = pcall(JSON.decode, request.body or "")
@@ -114,6 +114,7 @@ function M.scripted_model(options)
     function model.send(request, on_response)
         model.requests = model.requests + 1
         local handle = { cancelled = false }
+        model.handles[#model.handles + 1] = handle
         function handle.cancel()
             local was = not handle.cancelled
             handle.cancelled = true
