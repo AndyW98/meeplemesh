@@ -512,8 +512,13 @@ end
 
 -- outcome: applied | stale | duplicate | cancelled
 function Queue:finish(d, outcome, fields)
+    local was_awaiting = d.state == "awaiting_human"
     self:detach(d)
     d.state = outcome
+    -- A seat paused only because this decision waited for the host is free
+    -- again once the decision is gone (cancelled, or the move was made
+    -- another way); otherwise it would never be asked again.
+    self:release_seat(d.seat, was_awaiting)
     self.decisions[d.id] = nil
     fields = fields or {}
     local action = fields.action
@@ -527,6 +532,17 @@ function Queue:finish(d, outcome, fields)
     event.action = action
     self:emit(event)
     self:pump()
+end
+
+-- Unpause `seat` if it was paused only for a decision waiting for the host
+-- and none is waiting any more. `was_awaiting`: the decision that just
+-- ended was one of those.
+function Queue:release_seat(seat, was_awaiting)
+    local s = self.sessions[seat]
+    if was_awaiting and s and s.pause_reason == "awaiting_human" and not self:has_awaiting(seat) then
+        s.paused = false
+        s.pause_reason = nil
+    end
 end
 
 function Queue:await_human(d, reason)

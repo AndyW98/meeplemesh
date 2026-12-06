@@ -4,10 +4,12 @@
 -- unchanged and that the game can be played to its end afterwards.
 
 local fh = require("tests.spec.faults.helpers")
+local harness = require("tests.harness.tictactoe")
 
 local s
 
 local function ai_status() return s.ui.values.mm_ttt_ai_status end
+local function harness_make_ai() harness.make_ai(s, "Red") end
 local function retry_shown() return s.ui.attributes.mm_ttt_retry.active == "true" end
 
 -- X (the host) opens on the centre; returns the canonical game right after.
@@ -66,6 +68,32 @@ describe("fault injection: tic-tac-toe through mod/global.lua (mocked)", functio
             assert.equal(1, fh.count(board, "O"))
             assert.is_false(retry_shown())
             assert.are_not.same(before, fh.canon())
+            fh.play_out(s)
+        end)
+        it("the host makes the move on the board instead; the AI plays its next turn", function()
+            exhaust()
+            local before = fh.canon()
+            fh.host_plays_o(s, 1)
+            assert.are_not.same(before, fh.canon())
+            assert.is_false(retry_shown())
+            local requests = s.model.requests
+            fh.human_move(s)
+            assert.equal(requests + 1, s.model.requests) -- the seat was released, not left paused
+            assert.equal(2, fh.count(fh.board(s), "O"))
+            fh.play_out(s)
+        end)
+
+        it("the host takes the seat over (Human) and later gives it back to the AI", function()
+            exhaust()
+            s.click("mm_seat_Red_kind") -- AI -> Empty: the AI no longer plays O
+            s.click("mm_seat_Red_kind") -- Empty -> Human
+            assert.is_false(retry_shown())
+            fh.host_plays_o(s, 1)
+            harness_make_ai()
+            local requests = s.model.requests
+            fh.human_move(s)
+            assert.equal(requests + 1, s.model.requests)
+            assert.equal(2, fh.count(fh.board(s), "O"))
             fh.play_out(s)
         end)
     end)
