@@ -1,0 +1,23 @@
+<!-- Update notice section (#33). Paste inside the mm_panel VerticalLayout in
+     mod/global.xml, near the version header or the bottom of the panel (see
+     docs/developer/update-checks.md for the wiring). All ids start with
+     "mm_upd_" and are routed by sdk/updates/panel_section.lua. Uses the
+     existing "mm" classes and the shared mmUiClick/mmUiEndEdit handlers.
+     readOnly on InputField is believed to be a TTS UI attribute but is
+     UNVERIFIED in game; the section ignores edits either way. -->
+<VerticalLayout id="mm_upd_root" preferredHeight="150" childForceExpandHeight="false" spacing="4">
+  <Text class="mmHeading" preferredHeight="22">Updates</Text>
+  <Text id="mm_upd_status" class="mm" preferredHeight="36" fontSize="11" alignment="UpperLeft">Not checked yet.</Text>
+  <Text id="mm_upd_note" class="mm" active="false" preferredHeight="30" fontSize="11" alignment="UpperLeft"></Text>
+  <HorizontalLayout id="mm_upd_link_row" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="8">
+    <Text class="mm" preferredWidth="110" alignment="MiddleLeft">Release notes</Text>
+    <InputField id="mm_upd_link" class="mm" preferredWidth="520" fontSize="11" readOnly="true"
+                onEndEdit="mmUiEndEdit"></InputField>
+  </HorizontalLayout>
+  <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
+    <Button id="mm_upd_check" preferredWidth="140" onClick="mmUiClick">Check now</Button>
+    <Button id="mm_upd_dismiss" active="false" preferredWidth="110" onClick="mmUiClick">Dismiss</Button>
+    <Button id="mm_upd_snooze" active="false" preferredWidth="140" onClick="mmUiClick">Snooze 1 day</Button>
+    <Button id="mm_upd_optout" preferredWidth="200" onClick="mmUiClick">Turn update checks off</Button>
+  </HorizontalLayout>
+</VerticalLayout>
