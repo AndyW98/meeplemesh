@@ -460,4 +460,79 @@ describe("sdk/agents/queue", function()
             assert.equal(1, w.queue:status().pending)
         end)
     end)
+
+    describe("rules_for hook (issue #9: bounded, untrusted rulebook excerpts)", function()
+        before_each(function() w = h.world() end)
+
+        it("puts the hook's excerpts into the prompt, framed as untrusted", function()
+            local observation = require("sdk.security.observation")
+            w.queue.rules_for = function()
+                return { { heading = "Setup", text = "Each player starts with 3 cards." } }
+            end
+            w.mock:queue(h.action_reply(play(1)))
+            w.queue:enqueue({ seat = "Red", kind = "turn" })
+            local c = w.prompt(1)
+            assert.is_not_nil(string.find(c, observation.RULES_PREAMBLE, 1, true))
+            assert.equal("## Setup\nEach player starts with 3 cards.",
+                string.match(c, "<<<RULES\n(.-)\nRULES>>>"))
+            assert.equal(1, #w.adapter.applied)
+        end)
+
+        it("gives the hook only the seat and the decision's id, kind and instruction", function()
+            w.queue.rules_for = function(...)
+                assert.equal(2, select("#", ...)) -- never the state or the observation
+                local seat, info = ...
+                w.rules_seen = { seat = seat, info = info }
+            end
+            w.mock:queue({ hold = true })
+            local id = assert(w.queue:enqueue({ seat = "Blue", kind = "reaction", instruction = "React!" }))
+            assert.equal("Blue", w.rules_seen.seat)
+            assert.same({ id = id, kind = "reaction", instruction = "React!" }, w.rules_seen.info)
+        end)
+
+        it("sends the request anyway when the hook raises, returns nothing, a string or a malformed list", function()
+            local hooks = {
+                function() error("boom") end,
+                function() return nil end,
+                function() return "not a list" end,
+                function() return { { heading = "H" } } end, -- item without text
+                function() return { { heading = 123, text = "x" } } end, -- non-string heading
+                function() return { 42 } end,                -- item that is not a table
+            }
+            for i, hook in ipairs(hooks) do
+                w = h.world()
+                w.queue.rules_for = hook
+                w.mock:queue(h.action_reply(play(1)))
+                local id = assert(w.queue:enqueue({ seat = "Red" }))
+                assert.equal(1, w.mock:count(), "case " .. i)
+                assert.is_nil(string.find(w.mock.requests[1].body, "RULES", 1, true))
+                assert.equal(1, #w.adapter.applied, "case " .. i)
+                assert.is_nil(w.queue:decision_state(id))
+            end
+        end)
+
+        it("rejects a rules_for that is not a function", function()
+            local queue_mod = require("sdk.agents.queue")
+            assert.has_error(function()
+                queue_mod.new({ adapter = w.adapter, revision = w.revision, rules_for = "x" })
+            end)
+            assert.has_error(function()
+                queue_mod.new({ adapter = w.adapter, revision = w.revision, rules_for = {} })
+            end)
+        end)
+
+        it("puts only the hook's output in the block, never another seat's secret", function()
+            w.queue.rules_for = function()
+                return { { text = "Public rule text." } }
+            end
+            w.mock:queue(h.action_reply(play(1)))
+            w.queue:enqueue({ seat = "Red", kind = "turn" })
+            local block = string.match(w.prompt(1), "<<<RULES\n(.-)\nRULES>>>")
+            assert.equal("Public rule text.", block)
+            assert.is_nil(string.find(block, w.adapter.secret("Blue"), 1, true))
+            assert.is_nil(string.find(block, w.adapter.secret("Red"), 1, true))
+            -- Sanity: the request does carry Red's own secret from observe(seat).
+            assert.is_not_nil(string.find(w.mock.requests[1].body, w.adapter.secret("Red"), 1, true))
+        end)
+    end)
 end)

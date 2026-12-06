@@ -89,6 +89,28 @@
       <Text id="mm_test_status" class="mm" preferredWidth="510" alignment="MiddleLeft">Not tested yet</Text>
     </HorizontalLayout>
 
+    <!-- Disputed moves (#9, sdk/ui/adjudication_section.lua): hidden until a move waits for the host. -->
+    <VerticalLayout id="mm_adj_root" active="false" spacing="4" childForceExpandHeight="false">
+      <Text id="mm_adj_title" class="mmHeading" preferredHeight="22" alignment="MiddleLeft">Disputed moves</Text>
+      <HorizontalLayout id="mm_adj_row_1" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_adj_text_1" class="mm" preferredWidth="420" alignment="MiddleLeft"></Text>
+        <Button id="mm_adj_accept_1" preferredWidth="130" onClick="mmUiClick" tooltip="Keep the move (you are the host)">Accept</Button>
+        <Button id="mm_adj_revert_1" preferredWidth="130" onClick="mmUiClick" tooltip="Move the piece back">Revert</Button>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_adj_row_2" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_adj_text_2" class="mm" preferredWidth="420" alignment="MiddleLeft"></Text>
+        <Button id="mm_adj_accept_2" preferredWidth="130" onClick="mmUiClick" tooltip="Keep the move (you are the host)">Accept</Button>
+        <Button id="mm_adj_revert_2" preferredWidth="130" onClick="mmUiClick" tooltip="Move the piece back">Revert</Button>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_adj_row_3" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_adj_text_3" class="mm" preferredWidth="420" alignment="MiddleLeft"></Text>
+        <Button id="mm_adj_accept_3" preferredWidth="130" onClick="mmUiClick" tooltip="Keep the move (you are the host)">Accept</Button>
+        <Button id="mm_adj_revert_3" preferredWidth="130" onClick="mmUiClick" tooltip="Move the piece back">Revert</Button>
+      </HorizontalLayout>
+      <Text id="mm_adj_more" class="mm" preferredHeight="18" fontSize="11" alignment="MiddleLeft" active="false"></Text>
+      <Text id="mm_adj_status" class="mm" preferredHeight="18" fontSize="11" alignment="MiddleLeft" active="false"></Text>
+    </VerticalLayout>
+
     <!-- Seats -->
     <Text class="mmHeading" preferredHeight="22">Seats</Text>
     <HorizontalLayout preferredHeight="18" childForceExpandWidth="false" spacing="4">

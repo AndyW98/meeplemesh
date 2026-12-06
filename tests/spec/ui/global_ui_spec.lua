@@ -75,6 +75,13 @@ describe("mod/global.lua host panel wiring", function()
         assert.equal("Empty", ui.values.mm_seat_Blue_kind)
     end)
 
+    it("hides the disputed-moves section (#9) until the adjudicator has items", function()
+        load_global()
+        onLoad("")
+        -- no game adapter runs yet, so the queue is nil and the section is off
+        assert.equal("false", ui.attributes.mm_adj_root.active)
+    end)
+
     it("routes UI events for the host and ignores other players", function()
         load_global()
         onLoad("")

@@ -4,6 +4,7 @@ local registry_mod = require("sdk.board.registry")
 local suppress_mod = require("sdk.board.suppress")
 local state_mod = require("sdk.state.state")
 local reconcile = require("sdk.board.reconcile")
+local adjudicate_mod = require("sdk.board.adjudicate")
 
 local GUID = "guid0001"
 local ENTITY = "piece-1"
@@ -374,11 +375,150 @@ describe("sdk/board/reconcile", function()
         assert.equal("rejected", env.rc:handle(move_event({ data = { to = "illegal" } })))
 
         local stats = env.rc:stats()
-        assert.same({ accepted = 1, rejected = 1, scripted = 1,
+        assert.same({ accepted = 1, rejected = 1, adjudicate = 0, scripted = 1,
             unmapped = 1, no_player = 1, invalid = 1 }, stats)
         stats.accepted = 99 -- a fresh table every call: mutating never counts
         local again = env.rc:stats()
         assert.is_not_equal(stats, again)
         assert.equal(1, again.accepted)
+    end)
+
+    -- Host adjudication (issue #9): with an adjudicator wired in, a move
+    -- validate() refuses is queued for the host instead of being reverted.
+    -- Same real objects as new_env, plus a real sdk/board/adjudicate queue
+    -- sharing the state and the revert log.
+    local function new_adjudicating_env(overrides)
+        overrides = overrides or {}
+        local clock_now = 0
+        local guard = assert(suppress_mod.new({ clock = function() return clock_now end }))
+        local registry = assert(registry_mod.new())
+        local state = assert(state_mod.new())
+        local reverts = {}
+        local adapter = overrides.adapter or fake_adapter()
+        local q = assert(adjudicate_mod.new({
+            state = state,
+            adapter = adapter,
+            on_revert = function(guid, entity, reason)
+                reverts[#reverts + 1] = { guid = guid, entity = entity, reason = reason }
+            end,
+            max_pending = overrides.max_pending,
+        }))
+        local rc = assert(reconcile.new({
+            registry = registry,
+            guard = guard,
+            state = state,
+            adapter = adapter,
+            on_revert = function(guid, entity, reason)
+                reverts[#reverts + 1] = { guid = guid, entity = entity, reason = reason }
+            end,
+            adjudicator = q,
+        }))
+        assert(state:transact(function(tx)
+            tx:create(ENTITY, "piece", { at = "home" })
+        end))
+        assert(registry:bind(GUID, ENTITY))
+        return { rc = rc, state = state, q = q, reverts = reverts }
+    end
+
+    it("routes a validation-rejected move to the adjudicator", function()
+        local env = new_adjudicating_env()
+        local rev_before = env.state:revision()
+        local outcome, id = env.rc:handle(move_event({ data = { to = "illegal" } }))
+        assert.equal("adjudicate", outcome)
+        assert.equal("a1", id)
+        assert.equal(0, #env.reverts) -- no automatic revert
+        assert.equal(1, env.q:count())
+        local pending = env.q:pending()
+        assert.equal(1, #pending)
+        assert.equal("a1", pending[1].id)
+        assert.equal(GUID, pending[1].guid)
+        assert.equal(ENTITY, pending[1].entity)
+        assert.equal(PLAYER, pending[1].seat)
+        assert.equal("move", pending[1].kind)
+        assert.equal("illegal destination", pending[1].reason)
+        assert.equal("move", pending[1].action_type)
+        assert.same({ at = "home" }, env.state:get(ENTITY)) -- nothing committed
+        assert.equal(rev_before, env.state:revision())
+        local stats = env.rc:stats()
+        assert.equal(1, stats.adjudicate)
+        assert.equal(0, stats.rejected)
+    end)
+
+    it("reverts and rejects when the adjudication queue is full", function()
+        local env = new_adjudicating_env({ max_pending = 1 })
+        -- the one slot is taken by an earlier dispute
+        assert.equal("a1", env.q:submit({
+            guid = "guid9999", entity = "piece-9", seat = PLAYER, kind = "move",
+            reason = "earlier dispute",
+            action = { type = "move", entity = "piece-9", to = "elsewhere" },
+        }))
+        local rev_before = env.state:revision()
+        local outcome, reason = env.rc:handle(move_event({ data = { to = "illegal" } }))
+        assert.equal("rejected", outcome)
+        assert.equal("illegal destination", reason)
+        assert.equal(1, #env.reverts) -- the normal rejection ran
+        assert.equal(GUID, env.reverts[1].guid)
+        assert.equal("illegal destination", env.reverts[1].reason)
+        assert.same({ at = "home" }, env.state:get(ENTITY))
+        assert.equal(rev_before, env.state:revision())
+        assert.equal(1, env.rc:stats().rejected)
+        assert.equal(0, env.rc:stats().adjudicate)
+        assert.equal(1, env.q:count()) -- only the earlier item is queued
+        assert.equal("a1", env.q:pending()[1].id)
+    end)
+
+    it("still rejects when validate() raises: never adjudicated", function()
+        local env = new_adjudicating_env({ adapter = fake_adapter({
+            validate = function() error("validate exploded", 0) end,
+        }) })
+        local rev_before = env.state:revision()
+        local outcome, reason = env.rc:handle(move_event())
+        assert.equal("rejected", outcome)
+        assert.equal("adapter error", reason)
+        assert.equal(1, #env.reverts)
+        assert.equal("adapter error", env.reverts[1].reason)
+        assert.equal(0, env.q:count()) -- the queue was never touched
+        assert.equal(0, env.rc:stats().adjudicate)
+        assert.same({ at = "home" }, env.state:get(ENTITY))
+        assert.equal(rev_before, env.state:revision())
+    end)
+
+    it("requires an adjudicator, when given, to have submit", function()
+        local clock_now = 0
+        local function complete_options()
+            return {
+                registry = assert(registry_mod.new()),
+                guard = assert(suppress_mod.new({ clock = function() return clock_now end })),
+                state = assert(state_mod.new()),
+                adapter = fake_adapter(),
+                on_revert = function() end,
+            }
+        end
+
+        -- absent: current behaviour, unchanged
+        assert.is_table(reconcile.new(complete_options()))
+
+        local function rejects(options, reason)
+            local ok, err = reconcile.new(options)
+            assert.is_nil(ok)
+            assert.equal(reason, err)
+        end
+
+        local options
+        options = complete_options(); options.adjudicator = "nope"
+        rejects(options, "adjudicator must have submit")
+        options = complete_options(); options.adjudicator = {}
+        rejects(options, "adjudicator must have submit")
+        options = complete_options(); options.adjudicator = { submit = "x" }
+        rejects(options, "adjudicator must have submit")
+
+        -- a real queue is accepted
+        options = complete_options()
+        options.adjudicator = assert(adjudicate_mod.new({
+            state = assert(state_mod.new()),
+            adapter = fake_adapter(),
+            on_revert = function() end,
+        }))
+        assert.is_table(reconcile.new(options))
     end)
 end)

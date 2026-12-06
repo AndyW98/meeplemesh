@@ -35,10 +35,13 @@ type Options struct {
 	Keys     KeyStore
 	// KeyStoreNote explains a file fallback (shown on the settings page), or "".
 	KeyStoreNote string
-	Usage        *Usage
-	Log          *Log
-	Redactor     *Redactor
-	Autostart    Autostart
+	// DataDir is the folder that holds the saved rulebook ("" disables rulebook
+	// uploads; the rules endpoints then report "not loaded").
+	DataDir   string
+	Usage     *Usage
+	Log       *Log
+	Redactor  *Redactor
+	Autostart Autostart
 	// Transport for upstream requests (tests use httptest's). nil: a TLS-verifying default.
 	Transport http.RoundTripper
 	// upstreamOverride points a provider at an httptest TLS server (tests in this
@@ -66,6 +69,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	port     int
+	rules    *Rulebook // the loaded rulebook (nil when none); guarded by mu
 	checks   map[string]checkEntry
 	lastProb map[string]string
 }
@@ -108,13 +112,20 @@ func NewServer(o Options) *Server {
 			IdleConnTimeout:     90 * time.Second,
 		}
 	}
+	// The rulebook is optional: a damaged file must not stop the Connector. The log
+	// line never carries the file's content or path.
+	rulebook, err := LoadRulebook(o.DataDir)
+	if err != nil {
+		o.Log.Printf("rulebook could not be loaded")
+		rulebook = nil
+	}
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
 		panic("no secure random source")
 	}
 	s := &Server{
 		opts: o, version: o.Version, settings: o.Settings, keys: o.Keys, usage: o.Usage,
-		log: o.Log, red: o.Redactor, autostart: o.Autostart, now: o.Now,
+		log: o.Log, red: o.Redactor, autostart: o.Autostart, now: o.Now, rules: rulebook,
 		client: &http.Client{
 			Transport: transport,
 			// Never follow redirects: the upstream is fixed, and a redirect must not move
@@ -172,6 +183,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /p/{provider}/v1/chat/completions", s.handleChat)
 	mux.HandleFunc("POST /settings/save", s.handleSave)
 	mux.HandleFunc("POST /settings/forget", s.handleForget)
+	mux.HandleFunc("GET /meeplemesh/rules/status", s.handleRulesStatus)
+	mux.HandleFunc("GET /meeplemesh/rules/search", s.handleRulesSearch)
+	mux.HandleFunc("POST /settings/rules", s.handleRulesUpload)
+	mux.HandleFunc("POST /settings/rules/forget", s.handleRulesForget)
 	mux.HandleFunc("GET /settings/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found",
@@ -348,6 +363,39 @@ func (s *Server) StatusSnapshot() Status {
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.StatusSnapshot())
+}
+
+// currentRulebook returns the loaded rulebook (nil when none) under the mutex.
+func (s *Server) currentRulebook() *Rulebook {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rules
+}
+
+func (s *Server) handleRulesStatus(w http.ResponseWriter, r *http.Request) {
+	rb := s.currentRulebook()
+	name, sections, size := rb.Summary() // nil-safe: zero values when none is loaded
+	writeJSON(w, http.StatusOK, map[string]any{
+		"loaded": rb != nil, "name": name, "sections": sections, "bytes": size,
+	})
+}
+
+func (s *Server) handleRulesSearch(w http.ResponseWriter, r *http.Request) {
+	rb := s.currentRulebook()
+	if rb == nil {
+		writeError(w, http.StatusNotFound, "no_rulebook",
+			"No rulebook is loaded in the MeepleMesh Connector. Open its settings page to add one.")
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" {
+		writeError(w, http.StatusBadRequest, "bad_query", "Give the words to look up in q.")
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit")) // missing or invalid: 0, which Search replaces
+	hits := rb.Search(q, limit)
+	// The query and the hits are user data: never log them.
+	writeJSON(w, http.StatusOK, map[string]any{"sections": hits, "total_sections": len(rb.Sections)})
 }
 
 func (s *Server) setProblem(id, problem string) {

@@ -106,4 +106,23 @@ describe("mod/global.xml", function()
         local slot = by_id[host_panel.IDS.connect_slot]
         assert.equal("false", slot.attrs.active)
     end)
+
+    it("keeps the disputed-moves section (#9) hidden until a move waits for the host", function()
+        assert.equal("false", by_id.mm_adj_root.attrs.active)
+        for i = 1, 3 do
+            local row = by_id["mm_adj_row_" .. i]
+            assert.is_table(row, "row " .. i .. " missing")
+            assert.equal("HorizontalLayout", row.tag)
+            assert.equal("false", row.attrs.active)
+            assert.is_table(by_id["mm_adj_text_" .. i])
+            for _, verb in ipairs({ "accept", "revert" }) do
+                local button = by_id["mm_adj_" .. verb .. "_" .. i]
+                assert.is_table(button, verb .. " button " .. i .. " missing")
+                assert.equal("Button", button.tag)
+                assert.equal("mmUiClick", button.attrs.onClick, verb .. " button " .. i)
+            end
+        end
+        assert.equal("false", by_id.mm_adj_more.attrs.active)
+        assert.equal("false", by_id.mm_adj_status.attrs.active)
+    end)
 end)

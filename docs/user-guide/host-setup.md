@@ -81,6 +81,16 @@ while the connection settings are invalid, while an AI seat's own settings are
 invalid, or while a player sits at an AI seat. Games without AI seats are not
 affected.
 
+## Disputed moves
+
+When an AI-run game refuses a move a human made on the table, the move can
+wait for you instead of being undone at once. The panel then shows a
+**Disputed moves** section with **Accept** (keep the move; as host you decide)
+and **Revert** (move the piece back). This only appears once a game adapter is
+installed. **No game adapter is wired into the Global script in this version
+yet, so the section stays hidden.** Disputed moves are kept in memory only and
+are not saved with the game.
+
 ## What is saved
 
 Mode, server preset, base URL, model, timeout and the seat assignments are

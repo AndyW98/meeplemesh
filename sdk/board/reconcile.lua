@@ -7,6 +7,7 @@
 --       state = state_mod,      -- sdk/state/state: the one authoritative state
 --       adapter = game_adapter, -- interpret / validate / apply (game rules)
 --       on_revert = function(guid, entity, reason) ... move the object back ... end,
+--       adjudicator = adjudicate_queue, -- OPTIONAL sdk/board/adjudicate queue
 --   }))
 --   local outcome, reason = rc:handle(event)
 --   local counts = rc:stats()
@@ -21,8 +22,9 @@
 -- game adapter, validated against the current revision, and either committed
 -- through ONE sdk/state transaction or reverted through on_revert. Pure: no
 -- TTS calls - the TTS glue (a later step) feeds events in and moves objects
--- back in on_revert. Manual adjudication of rejected moves is issue #9
--- (not here).
+-- back in on_revert. When an OPTIONAL adjudicator (a sdk/board/adjudicate
+-- queue, issue #9) is wired in, a move that validate() refuses is queued for
+-- the host to adjudicate instead of being reverted automatically.
 --
 -- Adapter contract (the adapter owns the interpret/validate/apply rules,
 -- this module owns the order of checks and the plumbing):
@@ -37,6 +39,8 @@
 --
 -- handle() outcomes: "accepted" (committed), "rejected" + reason (the
 -- transaction refused it or interpret/validate/apply failed; on_revert ran),
+-- "adjudicate" + id (an adjudicator is set and validate() refused the move:
+-- the item is queued for the host instead of being reverted; issue #9),
 -- "scripted" / "unmapped" / "no_player" / "invalid" (ignored, no revert).
 -- "no_player" covers audit EVT-16: scripted/playerless events have no
 -- documented colour. rc:stats() returns NEW tables with the outcome counts;
@@ -84,6 +88,9 @@ Reconciler.__index = Reconciler
 -- (a sdk/state/state with transact and revision), adapter (interpret,
 -- validate and apply - see the contract in the header) and on_revert, a
 -- function called as on_revert(guid, entity, reason) when a move is undone.
+-- Optional: adjudicator, a sdk/board/adjudicate queue (anything with a
+-- submit function) that receives validation-rejected moves for the host to
+-- adjudicate instead of an automatic revert (issue #9).
 -- Returns (reconciler) or (nil, reason).
 function M.new(options)
     options = options or {}
@@ -106,13 +113,21 @@ function M.new(options)
     if type(options.on_revert) ~= "function" then
         return nil, "on_revert must be a function"
     end
+    if options.adjudicator ~= nil then
+        if type(options.adjudicator) ~= "table"
+            or type(options.adjudicator.submit) ~= "function" then
+            return nil, "adjudicator must have submit"
+        end
+    end
     return setmetatable({
         registry = registry,
         guard = options.guard,
         state = options.state,
         adapter = adapter,
         on_revert = options.on_revert,
-        counts = { accepted = 0, rejected = 0, scripted = 0, unmapped = 0, no_player = 0, invalid = 0 },
+        adjudicator = options.adjudicator,
+        counts = { accepted = 0, rejected = 0, adjudicate = 0, scripted = 0, unmapped = 0,
+            no_player = 0, invalid = 0 },
         reverted = 0, -- how often on_revert was asked to run (a failing callback still counts)
         seq = 0,      -- bumped on every commit attempt: idempotency keys never repeat
     }, Reconciler)
@@ -133,13 +148,15 @@ function Reconciler:reject(guid, entity, reason)
     return "rejected", reason
 end
 
---- NEW table { accepted, rejected, scripted, unmapped, no_player, invalid }:
--- the outcome counts so far. Mutating the result never changes the counters.
+--- NEW table { accepted, rejected, adjudicate, scripted, unmapped, no_player,
+-- invalid }: the outcome counts so far. Mutating the result never changes
+-- the counters.
 function Reconciler:stats()
     local c = self.counts
     return {
         accepted = c.accepted,
         rejected = c.rejected,
+        adjudicate = c.adjudicate,
         scripted = c.scripted,
         unmapped = c.unmapped,
         no_player = c.no_player,
@@ -160,7 +177,10 @@ end
 ---   6. adapter.interpret(proposal): "adapter error" when it raises, else
 ---      the returned reason or "uninterpretable".
 ---   7. adapter.validate(seat, action, revision): "adapter error" when it
----      raises, else its reason or "invalid action".
+---      raises, else its reason or "invalid action". When an adjudicator is
+---      set, a refused action is queued there (submit failing or raising
+---      falls back to the normal rejection) and the outcome is "adjudicate"
+---      + the queue's id instead of a revert.
 ---   8. ONE state transaction (expected_revision, unique idempotency key
 ---      player:guid:n with a per-reconciler counter n): "accepted", or
 ---      "rejected" + the transaction's reason (tostring()ed).
@@ -218,7 +238,26 @@ function Reconciler:handle(event)
         return self:reject(event.guid, entity, "adapter error")
     end
     if passed ~= true then
-        return self:reject(event.guid, entity, as_reason(why2, "invalid action"))
+        local reason = as_reason(why2, "invalid action")
+        local adjudicator = self.adjudicator
+        if adjudicator then
+            -- Issue #9: offer the move to the host instead of reverting it.
+            -- A submit that fails or raises (queue full, bad item) falls
+            -- back to the normal rejection below.
+            local ok4, id = pcall(adjudicator.submit, adjudicator, {
+                guid = event.guid,
+                entity = entity,
+                seat = event.player,
+                kind = event.kind,
+                reason = reason,
+                action = action,
+            })
+            if ok4 and id ~= nil then
+                self.counts.adjudicate = self.counts.adjudicate + 1
+                return "adjudicate", id
+            end
+        end
+        return self:reject(event.guid, entity, reason)
     end
 
     self.seq = self.seq + 1
