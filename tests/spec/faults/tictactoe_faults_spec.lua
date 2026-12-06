@@ -358,4 +358,32 @@ describe("fault injection: tic-tac-toe through mod/global.lua (mocked)", functio
             fh.play_out(s)
         end)
     end)
+    describe("messages for the host", function()
+        local cases = {
+            { name = "rejected key", want = "API key",
+                script = { { kind = "http", status = 401, body = '{"error":{"message":"bad key sk-abc123"}}' } } },
+            { name = "model kept failing", script = { "malformed", "malformed", "malformed" }, want = "not allowed" },
+            { name = "service down", down = true, want = "Connector" },
+            { name = "no answer in time", script = { "silent", "silent" }, want = "longer timeout" },
+            { name = "bad request", script = { { kind = "http", status = 404 } }, want = "model name" },
+        }
+        for _, case in ipairs(cases) do
+            it(case.name .. ": friendly, safe, says what to do, in the panel and the host's chat", function()
+                s = fh.boot({ script = case.script })
+                s.model.down = case.down == true
+                open_centre()
+                for _ = 1, 130 do s.advance(1) end
+                assert.is_true(retry_shown())
+                local text = ai_status()
+                assert.truthy(text:find("Red's AI move needs you", 1, true), text)
+                assert.truthy(text:find(case.want, 1, true), text)
+                assert.truthy(text:find("Retry AI move", 1, true), text)
+                assert.truthy(#text <= 160)
+                fh.assert_player_safe(text)
+                local line = fh.chat(s, "Red's AI move needs you")
+                assert.equal("host", line.to)
+                for _, l in ipairs(fh.chat_lines(s)) do fh.assert_player_safe(l.text) end
+            end)
+        end
+    end)
 end)

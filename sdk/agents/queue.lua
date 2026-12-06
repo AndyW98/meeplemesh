@@ -555,6 +555,7 @@ end
 function Queue:await_human(d, reason)
     self:detach(d)
     d.state = "awaiting_human"
+    d.reason = reason
     self.awaiting[#self.awaiting + 1] = d.id
     local s = self.sessions[d.seat]
     if s and not s.paused then
@@ -816,6 +817,14 @@ function Queue:seat_status(seat)
     if self.current and self.current.seat == seat then return "thinking" end
     if not s.provider then return "unconfigured" end
     return "idle"
+end
+
+--- The oldest decision waiting for the host as { id, seat, reason } (reason
+-- nil after a restore), or nil.
+function Queue:first_awaiting()
+    local d = self.decisions[self.awaiting[1] or ""]
+    if not d then return nil end
+    return { id = d.id, seat = d.seat, reason = d.reason }
 end
 
 --- Summary: { paused, epoch, current = tag|nil, pending = n, awaiting = {ids}, seats = { seat = status } }.
