@@ -1,6 +1,6 @@
 --[[
 MeepleMesh probe P04: WebRequest methods, headers, JSON bodies, status codes,
-host reachability (issue #1, claims WR-1..WR-9, WR-LAN, WR-HTTPS)
+host reachability (issue #1, claims WR-1..WR-8, WR-16..WR-19, WR-21)
 
 Prerequisite: on the HOST machine run
     python3 tools/probes/probe_server.py
@@ -66,6 +66,9 @@ function onLoad()
         Accept = "application/json",
         ["X-MM-Probe"] = "1",
     })
+    -- WR-21: the GitHub API used by #33 expects a User-Agent; can WebRequest set it?
+    custom("custom GET user-agent override (expect MeepleMesh-probe)", BASE_URL .. "/inspect", "GET", "",
+        { ["User-Agent"] = "MeepleMesh-probe" })
     custom("custom PATCH", BASE_URL .. "/inspect", "PATCH", "{}", { ["Content-Type"] = "application/json" })
     custom("custom OPTIONS", BASE_URL .. "/inspect", "OPTIONS", "", {})
 

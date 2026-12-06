@@ -108,6 +108,8 @@ class ProbeHandler(BaseHTTPRequestHandler):
                     "authorization_present": auth is not None,
                     "authorization_length": len(auth) if auth is not None else 0,
                     "content_type": self.headers.get("Content-Type"),
+                    # User-Agent is not secret and shows what TTS sends by default.
+                    "user_agent": self.headers.get("User-Agent"),
                     "body_length": len(body),
                     "body_sha256": hashlib.sha256(body).hexdigest(),
                 })

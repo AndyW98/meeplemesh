@@ -53,7 +53,7 @@ only exercised in a Linux container against local stand-ins (see
 | P01 | `p01_lua_runtime.lua` | nothing | LUA-1..LUA-8, LUA-11 |
 | P02 | `p02_script_size.lua` | nothing | LUA-9 (object scripts) |
 | P03 | `p03_script_state.lua` | save and reload | SP-3, SP-4, SP-5, SEC-2 |
-| P04 | `p04_webrequest_basics.lua` | `probe_server.py` | WR-1..WR-8, WR-16..WR-19 |
+| P04 | `p04_webrequest_basics.lua` | `probe_server.py` | WR-1..WR-8, WR-16..WR-19, WR-21 |
 | P05 | `p05_webrequest_timing.lua` | `probe_server.py` | WR-10..WR-13 |
 | P06 | `p06_webrequest_size_stream.lua` | `probe_server.py` | WR-14, WR-15 |
 | P07 | `p07_ui_privacy.lua` | ideally a second client; `scan_save.py` | UI-1..UI-9, UI-11, SEC-1..SEC-4 |
