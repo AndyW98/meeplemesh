@@ -7,4 +7,25 @@ version/about display.
 **Does not own:** provider logic (`sdk/providers`), secret storage
 (`sdk/security`).
 
-Status: empty. Implemented by #4 (the version display reads `sdk/version.lua`).
+Status: host configuration panel implemented by #4. Pause/resume, agent
+status and diplomacy come later.
+
+| Module | What | TTS globals |
+| --- | --- | --- |
+| `host_config.lua` | Config model: connection modes (`local`, `connector`, `custom`), presets, URL/model/timeout validation, per-seat settings, `can_start`, saved (non-secret) form | none |
+| `seats.lua` | Seat list (TTS colours or an adapter list), occupancy from seated players, conflict descriptions | none |
+| `host_panel.lua` | Controller: routes XML events (host only), renders a diff of attribute updates, non-blocking connection test, memory-only key (off by default), section hook for #37 | none (UI adapter injected) |
+
+The XML is `mod/global.xml`; the TTS glue (events, `onSave`/`onLoad`) is
+`mod/global.lua`. Host instructions and the manual in-game checklist:
+[docs/user-guide/host-setup.md](../../docs/user-guide/host-setup.md).
+
+## Extension point for the Connector setup flow (#37)
+
+`controller:add_section{ owns = fn(id), on_click = fn(ctrl, player, id),
+on_end_edit = fn(ctrl, player, value, id), render = fn(ctrl, desired) }`
+registers a sub-panel. Its XML goes inside the reserved container
+`mm_connect_slot` (shown in `connector` mode) with ids under its own prefix
+(for example `mm_connect_*`). Handlers are only called for the host. A
+section changes the connection with `ctrl:update_connection{ mode, base_url,
+model }`, which also invalidates a running connection test.
