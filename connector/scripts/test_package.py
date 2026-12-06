@@ -34,6 +34,28 @@ def quiet(*_args, **_kwargs):
     pass
 
 
+FAKE_MODULES = {"windows": [("example.com/a", "v1.0.0"), ("example.com/b", "v2.0.0")],
+                "linux": [("example.com/a", "v1.0.0")], "darwin": []}
+
+
+def fake_notices(goos, modules=None):
+    """Notices text in the generator's format for fake modules (no licence lookup needed)."""
+    lines = ["== Linked software ==", "Toolchain: go1.24.7 (BSD-3-Clause)"]
+    mods = FAKE_MODULES[goos] if modules is None else modules
+    lines += ["Module: %s %s (MIT)" % m for m in mods]
+    sep = "=" * 78
+    body = []
+    for path, ver in mods:
+        body += [sep, "%s %s (MIT)" % (path, ver), sep, "", "licence text", ""]
+    return "\n".join(lines + [""] + body) + "\n"
+
+
+def fake_linked_modules(binary):
+    # MOCK: real binaries are not built here; the fake binary's text names its target.
+    goos = binary.decode().split()[2].split("/")[0]
+    return "go1.24.7", set(FAKE_MODULES[goos])
+
+
 def fake_bins(tmp):
     bin_dir = os.path.join(tmp, "bin")
     for goos, goarch, _label, _kind in package.TARGETS:
@@ -42,6 +64,8 @@ def fake_bins(tmp):
         name = "meeplemesh-connector" + (".exe" if goos == "windows" else "")
         with open(os.path.join(d, name), "wb") as fh:
             fh.write(("binary for %s/%s" % (goos, goarch)).encode())
+        with open(os.path.join(d, package.NOTICES), "w", encoding="utf-8") as fh:
+            fh.write(fake_notices(goos))
     return bin_dir
 
 
@@ -55,8 +79,11 @@ class PackageTest(unittest.TestCase):
         bundle.build(ROOT, build, "1.2.3", "stable", log=quiet)
         package_release.package(build, self.dist, "1.2.3")
         self.bins = fake_bins(self.tmp.name)
+        self._linked = verify.linked_modules
+        verify.linked_modules = fake_linked_modules
 
     def tearDown(self):
+        verify.linked_modules = self._linked
         self.tmp.cleanup()
         del package.print
         del package_release.print
@@ -72,6 +99,9 @@ class PackageTest(unittest.TestCase):
             digest, name = line.split("  ")
             with open(os.path.join(self.dist, name), "rb") as fh:
                 self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), digest)
+        with zipfile.ZipFile(os.path.join(self.dist, "meeplemesh-connector-1.2.3-windows-x64.zip")) as zf:
+            self.assertEqual(["meeplemesh-connector.exe", package.NOTICES], zf.namelist())
+            self.assertEqual(b"binary for windows/amd64", zf.read("meeplemesh-connector.exe"))
         with zipfile.ZipFile(os.path.join(self.dist, "meeplemesh-connector-1.2.3-macos-arm64.zip")) as zf:
             info = zf.getinfo("meeplemesh-connector")
             self.assertEqual(0o755, (info.external_attr >> 16) & 0o777)
@@ -80,7 +110,54 @@ class PackageTest(unittest.TestCase):
             member = tf.getmember("meeplemesh-connector")
             self.assertEqual(0o755, member.mode)
             self.assertEqual(0, member.uid)
+            self.assertEqual(["meeplemesh-connector", package.NOTICES], tf.getnames())
         self.assertEqual([], verify.verify(self.dist, "1.2.3"))
+
+    def test_notices_in_every_archive(self):
+        package.package(self.bins, self.dist, "1.2.3")
+        for goos, goarch, label, kind in package.TARGETS:
+            path = os.path.join(self.dist, "meeplemesh-connector-1.2.3-%s.%s" % (label, kind))
+            members = verify.archive_members(path)
+            self.assertIn(package.NOTICES, members, path)
+            self.assertEqual(fake_notices(goos), members[package.NOTICES].decode(), path)
+
+    def test_package_requires_notices(self):
+        os.remove(os.path.join(self.bins, "linux-amd64", package.NOTICES))
+        with self.assertRaises(package.PackageError):
+            package.package(self.bins, self.dist, "1.2.3")
+
+    def test_verify_requires_notices_and_every_linked_module(self):
+        package.package(self.bins, self.dist, "1.2.3")
+        # Archive without the notices file.
+        path = os.path.join(self.dist, "meeplemesh-connector-1.2.3-linux-arm64.tar.gz")
+        with open(path, "wb") as fh:
+            fh.write(package.targz_bytes([("meeplemesh-connector", b"binary for linux/arm64", 0o755)]))
+        errors = verify.verify_connector_archive(path)
+        self.assertTrue(any("missing %s" % package.NOTICES in e for e in errors), errors)
+        # Windows zip whose notices omit a linked module.
+        path = os.path.join(self.dist, "meeplemesh-connector-1.2.3-windows-x64.zip")
+        short = fake_notices("windows", FAKE_MODULES["windows"][:1])
+        with open(path, "wb") as fh:
+            fh.write(package.zip_bytes([("meeplemesh-connector.exe", b"binary for windows/amd64", 0o755),
+                                        (package.NOTICES, short.encode(), 0o644)]))
+        errors = verify.verify_connector_archive(path)
+        self.assertTrue(any("linked module example.com/b v2.0.0 is missing" in e for e in errors), errors)
+        # Notices that list a module but carry no licence text for it.
+        no_text = fake_notices("windows").split("=" * 78)[0]
+        with open(path, "wb") as fh:
+            fh.write(package.zip_bytes([("meeplemesh-connector.exe", b"binary for windows/amd64", 0o755),
+                                        (package.NOTICES, no_text.encode(), 0o644)]))
+        errors = verify.verify_connector_archive(path)
+        self.assertTrue(any("no licence text for example.com/a" in e for e in errors), errors)
+        # Wrong toolchain version.
+        wrong = fake_notices("windows").replace("go1.24.7", "go1.20.0")
+        with open(path, "wb") as fh:
+            fh.write(package.zip_bytes([("meeplemesh-connector.exe", b"binary for windows/amd64", 0o755),
+                                        (package.NOTICES, wrong.encode(), 0o644)]))
+        errors = verify.verify_connector_archive(path)
+        self.assertTrue(any("toolchain" in e for e in errors), errors)
+        # And the whole-dist check reports it.
+        self.assertTrue(verify.verify(self.dist, "1.2.3"))
 
     def test_reproducible(self):
         package.package(self.bins, self.dist, "1.2.3")
@@ -97,7 +174,7 @@ class PackageTest(unittest.TestCase):
     def test_verify_catches_problems(self):
         package.package(self.bins, self.dist, "1.2.3")
         # Missing platform.
-        os.remove(os.path.join(self.dist, "meeplemesh-connector-1.2.3-windows-arm64.exe"))
+        os.remove(os.path.join(self.dist, "meeplemesh-connector-1.2.3-windows-arm64.zip"))
         errors = verify.verify(self.dist, "1.2.3")
         self.assertTrue(any("missing Connector asset" in e for e in errors), errors)
         # Wrong version and unlisted file.
@@ -108,7 +185,7 @@ class PackageTest(unittest.TestCase):
         self.assertTrue(any("another version" in e for e in errors), errors)
         os.remove(os.path.join(self.dist, "meeplemesh-connector-9.9.9-linux-x64.tar.gz"))
         # Tampered binary.
-        with open(os.path.join(self.dist, "meeplemesh-connector-1.2.3-windows-x64.exe"), "ab") as fh:
+        with open(os.path.join(self.dist, "meeplemesh-connector-1.2.3-windows-x64.zip"), "ab") as fh:
             fh.write(b"tampered")
         errors = verify.verify(self.dist, "1.2.3")
         self.assertTrue(any("checksum mismatch" in e for e in errors), errors)
