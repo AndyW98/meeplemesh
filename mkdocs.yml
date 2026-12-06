@@ -64,4 +64,5 @@ nav:
   - Product:
       - Roadmap: ROADMAP.md
       - "Iteration 1 acceptance criteria": iterations/iteration-1-acceptance-criteria.md
+      - "Iteration 1 checkpoint": iterations/iteration-1-checkpoint.md
   - Test & coverage reports: reports/index.md
