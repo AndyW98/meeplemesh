@@ -7,6 +7,7 @@ tests: they prove our code against stubs and fakes, not TTS behaviour.
 | --- | --- | --- |
 | `spec/*_spec.lua` | busted on Lua 5.2 (`make test-lua`) | Unit tests for `sdk/`, `adapters/` and `mod/` Lua |
 | `stubs/` | (loaded by specs) | Labelled mocks of the TTS API; `require("tts")` |
+| `harness/` | `make harness` (and `spec/adapters/tictactoe/harness_spec.lua`) | Headless tic-tac-toe games through `mod/global.lua`: mocked TTS object world and a scripted, seeded model (#10) |
 | `tools/test_*.py` | `tests/tools/run.py` (`make test-tools`) | Bundler, release packaging, deploy (fake TTS server), repo hygiene |
 
 Adding tests:
