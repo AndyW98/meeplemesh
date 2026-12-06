@@ -126,6 +126,7 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
         local o = 0
         for c = 1, 9 do if board[c] == "O" then o = o + 1 end end
         assert.equal(1, o)
+        assert.is_false(chat(s, "That move was put back")) -- no echo was treated as a human move
     end)
 
     it("sends an illegal drop to host adjudication and pauses the AI until it is settled", function()
