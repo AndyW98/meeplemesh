@@ -32,7 +32,13 @@ report() {
 }
 
 have() { command -v "$1" >/dev/null 2>&1; }
-lua_module() { lua5.2 -e "require('$1')" >/dev/null 2>&1; }
+# On failure, show why (first lines of the Lua error) on stderr to make CI logs actionable.
+lua_module() {
+    local err
+    if err=$(lua5.2 -e "require('$1')" 2>&1 >/dev/null); then return 0; fi
+    printf '  require(%s) failed:\n%s\n' "$1" "$(printf '%s\n' "$err" | head -5 | sed 's/^/    /')" >&2
+    return 1
+}
 
 check_all() {
     missing=0
