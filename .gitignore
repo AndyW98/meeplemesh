@@ -7,6 +7,9 @@ luacov.stats.out
 luacov.report.out
 luacov.*
 
+# Node tooling (release automation)
+node_modules/
+
 # Python caches
 __pycache__/
 *.py[cod]

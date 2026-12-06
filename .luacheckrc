@@ -77,4 +77,4 @@ files["tests/"] = { std = "lua52+busted+tts_api", max_line_length = 140 }
 files["tests/stubs/"] = { std = "lua52+tts_api", globals = { "print" } }
 
 -- In-game probes from #1 are throwaway scripts with their own conventions.
-exclude_files = { "tools/probes/", "build/", "dist/", ".luarocks/", "lua_modules/" }
+exclude_files = { "tools/probes/", "build/", "dist/", ".luarocks/", "lua_modules/", "node_modules/" }
