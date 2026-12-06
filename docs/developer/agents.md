@@ -1,0 +1,261 @@
+# Agent queue, timeouts and isolated observations
+
+How MeepleMesh runs AI seats: one session per seat, one authoritative
+decision at a time, Lua-side timeouts, bounded retries and prompts built only
+from what a seat may see. Issue #5. Builds on the providers from #3
+([providers.md](providers.md)); TTS facts come from the
+[TTS API audit](tts-api-audit.md) (decisions D7, D14, D15).
+
+**Labels:** **verified** = actually run in TTS or CI with evidence recorded;
+**mocked** = run against stubs; **documented only** = from a primary source
+but not run; **untested** = not run at all.
+
+## What is verified
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| FIFO order, priority lane, one decision at a time | mocked | `tests/spec/agents/queue_spec.lua` |
+| Request tags; stale, cancelled, duplicate and pre-restore replies discarded | mocked | `queue_spec.lua` ("discarding ...") |
+| Decision timeouts, late replies ignored when cancel does not work, human hand-off, queue keeps moving | mocked (fake `Wait` clock) | `queue_spec.lua` ("timeouts") |
+| Invalid/malformed actions retried with feedback, bounded | mocked | `queue_spec.lua` ("invalid actions") |
+| Pause, resume, cancel (queue and seat), manual override | mocked | `queue_spec.lua` ("controls") |
+| Save/restore of pending decisions, invalidation (D15) | mocked | `queue_spec.lua` ("save and restore") |
+| No other seat's secret in any prompt, recorded request, log, chat line, event or save | mocked (fake adapter) | `tests/spec/security/isolation_spec.lua` |
+| Logs per seat, whitelisted fields, redacted; `printToColor`/`print` only (D14) | mocked | `tests/spec/agents/log_spec.lua` |
+| Modules bundle and load without a host `require` | run locally (Lua 5.2, stubs) | bundle smoke test during #5, not in CI |
+| `Wait.time` timers and `Wait.stop` in TTS | **untested** | needs probe P05 |
+| `printToColor` to a color with no seated player | **untested** | documented only (UI-8) |
+| Global `onLoad` wiring and invalidation on rewind | **untested** | not wired yet (see [Wiring](#wiring-for-modgloballua)) |
+| Any real model playing through the queue | **untested** | needs the owner's machine |
+
+## Modules
+
+| File | Role |
+| --- | --- |
+| `sdk/agents/queue.lua` | Decision queue, timeouts, retries, controls, save/restore |
+| `sdk/agents/session.lua` | Per-seat configuration, pause state, bounded own-action memory |
+| `sdk/agents/log.lua` | Per-seat redacted log with optional TTS sinks |
+| `sdk/security/observation.lua` | Captures `observe(seat)` + `legalActions(seat)` and builds the prompt |
+| `sdk/security/redact.lua` | Redacts keys and control characters, truncates |
+| `sdk/state/revision.lua` | **Stub** revision counter until #6 |
+| `tests/fixtures/fake_adapter.lua` | **MOCK** adapter with per-seat secrets for tests |
+
+## Usage
+
+```lua
+local queue_mod = require("sdk.agents.queue")
+local agent_log = require("sdk.agents.log")
+local revision = require("sdk.state.revision")
+
+local rev = revision.new()
+local q = queue_mod.new({
+    adapter = adapter,          -- observe, legalActions, validate, apply
+    revision = rev,
+    log = agent_log.new({ sink = agent_log.color_sink(color_of_seat) }),  -- optional
+    on_event = function(e) ... end,  -- optional; see "Events"
+    -- timer = { after = fn(seconds, cb) -> id, cancel = fn(id) },  default TTS Wait; false = none
+    -- clock = fn() -> seconds,                                      default Time.time / os.time
+})
+q:add_seat("Red", {
+    provider = providers.new(config),   -- may be nil until the host configures it
+    schema = action_schema,             -- required; passed to the provider as opts.schema
+    color = "Red",                      -- optional, for private output
+    system_prompt = nil,                -- optional; default is a short generic prompt
+    timeout_s = 60,                     -- decision timeout per attempt
+    max_invalid_retries = 2,            -- extra attempts after invalid/malformed answers
+    max_failure_retries = 1,            -- extra attempts after timeouts/provider failures
+    provider_retries = nil,             -- optional opts.max_retries for the provider
+    memory_size = 5,                    -- own recent actions shown in the prompt
+})
+local id = q:enqueue({ seat = "Red", kind = "turn", instruction = "Take your turn.", timeout_s = 30 })
+```
+
+`enqueue` accepts only `seat`, `kind`, `instruction` (string, at most 2000
+characters), `timeout_s` and `priority`; any other field, in particular a
+state table, is rejected.
+
+## Adapter contract used here
+
+From [ARCHITECTURE.md](../ARCHITECTURE.md), "Adapter contract":
+
+- `observe(seat)` -> plain data the seat may see (strings, numbers, booleans,
+  tables; no functions or cycles; at most 32 levels and 5000 values).
+- `legalActions(seat)` -> plain data listing the legal actions.
+- `validate(seat, action, revision)` -> `true` or `false, reason`. `reason` is
+  shown to **that seat's model only** as feedback; it may mention the seat's
+  own private data but never another seat's.
+- `apply(action)` -> anything but `false`. Must not mutate on failure.
+
+`action` is an envelope: `{ id = decision_id, actor = seat, kind,
+expected_revision, idempotency_key, params = <model or human output> }`.
+The model output in `params` has already passed the provider's schema check;
+it is data, never executed.
+
+## Behaviour
+
+### Sessions and queue
+
+- One `current` decision at a time. Two FIFO lanes: **priority** (reserved
+  for reaction windows, served first) and **normal**.
+- A decision is eligible when its seat is registered, has a provider and is
+  not paused. Ineligible decisions stay queued; later eligible ones run, so
+  one paused or unconfigured seat does not block the others. Adapters should
+  enqueue only decisions that are currently pending in the game
+  (`pendingDecisions()`), so skipping cannot reorder a turn sequence; stale
+  actions are rejected by the revision check anyway.
+
+### Request tags and discards
+
+Each model request carries a tag: `request_id`, `seat`, `decision_id`,
+`expected_revision`, `idempotency_key` (`<seat>:<decision_id>:r<revision>`),
+`epoch` and `attempt` (`q:in_flight()` returns a copy). A reply is used only
+if its tag is the live request of the current decision in the current epoch.
+Everything else is discarded with a `discarded` event and no other change:
+
+| Case | What happens |
+| --- | --- |
+| Late reply after a timeout, or second delivery | `discarded`, reason `late_or_duplicate` |
+| Reply after `cancel`, `pause` or `pause_seat` | `discarded` (the provider also drops it when its cancel works) |
+| Reply from before `invalidate` / `restore` | `discarded`, reason `invalidated` |
+| Revision changed while the model was thinking | decision ends `stale`; nothing applied; re-enqueue from `pendingDecisions()` |
+| Idempotency key already applied | decision ends `duplicate`; nothing applied |
+
+### Timeouts (D7)
+
+Each attempt starts a Lua timer (`Wait.time`) for `timeout_s` (decision value,
+else the seat's). On expiry the provider request is cancelled (best effort)
+and the attempt counts as a failure; a reply that still arrives is discarded
+by its tag. Provider errors after the provider's own retries (`network`,
+`timeout`, `rate_limit`, `server`) count the same way. After
+`max_failure_retries` extra attempts the decision waits for a human. `auth`
+and `invalid_config` go to a human at once (retrying cannot help). Without
+`Wait` (or `timer = false`) there are no decision timeouts; the provider's own
+timeout still applies.
+
+### Invalid actions
+
+`malformed`, `empty` and `refusal` provider errors, a reply without an action,
+and `validate` returning `false` are retried with feedback: the provider's
+`error.details` or the adapter's reason is added to the next prompt as
+"Your previous answer was rejected: ...". The last three feedback entries are
+kept. After `max_invalid_retries` extra attempts the decision waits for a
+human.
+
+### Human hand-off
+
+On exhaustion (or an adapter/provider error) the decision moves to
+`awaiting_human`, its seat pauses (`seat_status` = `awaiting_human`) and an
+`awaiting_human` event with a `reason` is emitted (`timeout_exhausted`,
+`provider_failed`, `invalid_exhausted`, `auth`, `invalid_config`,
+`observe_failed`, `validate_failed`, `apply_failed`, `internal_error`). The
+host then either:
+
+- `q:submit_human(id, params)`: validated against the **current** revision and
+  applied with source `human`; returns `true` or `false, reason`. Also works
+  for a pending decision (manual override), not for one in flight. The seat
+  unpauses when it has no other decision waiting for a human.
+- `q:retry(id)`: back to the model, counters reset.
+- `q:cancel(id)`.
+
+### Controls
+
+| Call | Effect |
+| --- | --- |
+| `q:pause()` / `q:resume()` | Stop/start the whole queue. Pause cancels the in-flight request and puts it back at the front. |
+| `q:pause_seat(seat)` / `q:resume_seat(seat)` | Same for one seat; other seats continue. |
+| `q:cancel(id)`, `q:cancel_seat(seat)`, `q:cancel_all()` | Remove decisions (pending, in flight or awaiting a human). |
+| `q:invalidate(reason)` | D15: new epoch, cancel the in-flight request, re-ask with fresh counters. |
+| `q:set_provider(seat, provider)` | Attach a provider (e.g. after load). |
+| `q:status()`, `q:seat_status(seat)`, `q:decision_state(id)`, `q:in_flight()` | Read-only status. |
+
+### Save and restore
+
+`q:serialize()` returns non-secret data for `onSave`: pending and
+human-awaiting decisions (an in-flight one is saved as pending), lane order,
+the decision counter and the last 100 idempotency keys. No providers, keys,
+prompts, observations or feedback. The `instruction` text is saved, so do not
+put private data in it. `q:restore(data)` replaces the queue contents,
+invalidates (D15) and leaves the queue **paused**: providers and keys are
+memory-only (D12), so the host resumes after seats are configured again.
+
+### Events
+
+`on_event(event)` receives `{ type, seat?, decision_id?, ... }` with types
+`queued`, `request`, `reply`, `provider_error`, `invalid`, `timeout`,
+`discarded`, `interrupted`, `retry`, `applied`, `stale`, `duplicate`,
+`cancelled`, `awaiting_human`, `paused`, `resumed`, `seat_paused`,
+`seat_resumed`, `invalidated`. Only `applied` carries the action envelope
+(`event.action`), which can be seat-private (for example a hidden card):
+show it only to that seat. Errors raised by `on_event` are ignored.
+
+## Isolation
+
+- `sdk/security/observation.lua` is the only prompt builder. `capture()` calls
+  only `adapter.observe(seat)` and `adapter.legalActions(seat)` and seals a
+  deep copy for that seat; `build_messages()` accepts only a sealed view plus
+  bounded strings (system prompt, instruction, kind, this seat's feedback and
+  memory) and rejects any other field.
+- The queue never passes a state table anywhere; `enqueue` rejects unknown
+  fields.
+- An adapter that puts another seat's data into `observe(seat)` breaks
+  isolation; that is the adapter's responsibility and the reason every adapter
+  needs its own leak test like `isolation_spec.lua`, which also has a negative
+  control proving the test catches a leaking adapter.
+
+## Logs (D14)
+
+`sdk/agents/log.lua` keeps a bounded list per seat. Entries hold only a fixed
+set of metadata fields (`decision_id`, `request_id`, `attempt`, `class`,
+`reason`, `revision`, `expected_revision`, `epoch`, `source`, `latency_ms`,
+`kind`); prompts, observations, model output and feedback are never logged.
+Strings are redacted (keys, bearer tokens) and truncated. Sinks:
+`color_sink(color_of)` sends each line to the seat's player with
+`printToColor`; `host_sink()` prints to the host's chat. Nothing uses `log()`
+or `printToAll` (they may be public, UI-9).
+
+## State revision stub (limitation)
+
+`sdk/state/revision.lua` is a plain counter. The queue reads it to tag
+requests and bumps it after each applied action. There are no transactions,
+event log or snapshots, and the adapter is trusted to mutate only in
+`apply`. Issue #6 (iteration 2) replaces it with the canonical state; then the
+revision will be bumped by committed transactions instead of by the queue,
+and save/restore will cover the game state, not just the counter.
+
+## Wiring for `mod/global.lua`
+
+Not done in #5 (`mod/global.lua` belongs to the orchestrator). Suggested
+wiring once an adapter exists:
+
+```lua
+local queue_mod = require("sdk.agents.queue")
+local agent_log = require("sdk.agents.log")
+local q -- created with the adapter, revision and log
+
+function onLoad(script_state)
+    -- ... create adapter, revision and q, add seats (providers come later from the UI, #4)
+    local saved = script_state ~= "" and JSON.decode(script_state) or nil
+    if saved and saved.queue then
+        q:restore(saved.queue)   -- invalidates in-flight work and pauses (D15)
+    else
+        q:invalidate("load")      -- onLoad also runs on rewind: drop in-flight replies
+    end
+end
+
+function onSave()
+    return JSON.encode({ queue = q:serialize() })  -- non-secret only (D13)
+end
+```
+
+Resume (`q:resume()`) from the host UI after providers are configured.
+Private per-seat messages go through `agent_log.color_sink` or
+`printToColor`; never `log()` or `printToAll` (D14).
+
+## Known gaps
+
+- No simultaneous decisions or reaction windows yet: the priority lane exists,
+  the reaction flow is a later issue.
+- The queue does not re-observe and retry automatically on a `stale` reply;
+  the orchestrator re-enqueues from `pendingDecisions()`.
+- Nothing has run in TTS; timer behaviour (`Wait.time`, P05) and
+  `printToColor` for unseated colors are unverified.
