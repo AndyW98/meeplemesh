@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.0](https://github.com/AndyW98/meeplemesh/compare/v1.0.0...v1.1.0) (2026-12-06)
+
+### Features
+
+* iteration 2 - canonical state, board reconciliation, safe saves, rulebook adjudication ([#49](https://github.com/AndyW98/meeplemesh/issues/49)) ([64d6289](https://github.com/AndyW98/meeplemesh/commit/64d628940ab0728bbbde48f03f1598f194070e88)), closes [#6](https://github.com/AndyW98/meeplemesh/issues/6) [#5](https://github.com/AndyW98/meeplemesh/issues/5) [#8](https://github.com/AndyW98/meeplemesh/issues/8) [#7](https://github.com/AndyW98/meeplemesh/issues/7) [#8](https://github.com/AndyW98/meeplemesh/issues/8) [#9](https://github.com/AndyW98/meeplemesh/issues/9) [#7](https://github.com/AndyW98/meeplemesh/issues/7) [#9](https://github.com/AndyW98/meeplemesh/issues/9) [#8](https://github.com/AndyW98/meeplemesh/issues/8) [#46](https://github.com/AndyW98/meeplemesh/issues/46) [#47](https://github.com/AndyW98/meeplemesh/issues/47)
+
 ## 1.0.0 (2026-12-06)
 
 ### Features
