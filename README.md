@@ -8,6 +8,7 @@ The mod hosts authoritative game state and agent orchestration in Lua, with dire
 - [Architecture](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Testing](docs/TESTING.md)
+- [Building, testing and deploying](docs/developer/building.md)
 - [Agent development instructions](AGENTS.md)
 
 Goals: mixed human/AI seats, private observations, diplomacy, save/resume, local and cloud models, reusable game adapters. No mandatory external game server. Optional credential proxy for hosted providers.

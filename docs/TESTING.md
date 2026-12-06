@@ -9,3 +9,5 @@ No Workshop publication required. Subscribe to a suitable mod, create a separate
 Each iteration: run relevant tests, publish a checkpoint and test report, list known gaps. No claim of successful TTS runtime testing without actual execution. Never commit saves containing credentials or proprietary assets.
 
 TTS API findings, decisions and in-game probes: see [TTS API audit](developer/tts-api-audit.md) and [tools/probes](../tools/probes/README.md).
+
+Build, lint, unit tests, coverage, reports and local deploy: see [Building, testing and deploying](developer/building.md).

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Install the MeepleMesh build/test toolchain on Debian/Ubuntu (CI: ubuntu-latest).
+#
+#   scripts/install-tools.sh          install what is missing (idempotent)
+#   scripts/install-tools.sh --check  only report what is installed; exit 1 if anything is missing
+#
+# Installs: lua5.2 + luac5.2 (TTS dialect, audit D2), luarocks, and for Lua 5.2:
+# busted, luacheck, luacov, luacov-html (pinned below). python3 is assumed
+# (preinstalled on GitHub runners); the build and deploy tools use its
+# standard library only.
+set -euo pipefail
+
+BUSTED_VERSION="2.2.0-1"
+LUACHECK_VERSION="1.1.2-1"
+LUACOV_VERSION="0.17.0-1"
+LUACOV_HTML_VERSION="1.0.0-1"
+APT_PACKAGES=(lua5.2 liblua5.2-dev luarocks build-essential unzip)
+
+check_only=0
+[[ "${1:-}" == "--check" ]] && check_only=1
+
+sudo_cmd=()
+if [[ $(id -u) -ne 0 ]]; then
+    sudo_cmd=(sudo)
+fi
+
+missing=0
+report() {
+    local name="$1" ok="$2"
+    if [[ "$ok" == 1 ]]; then echo "ok       $name"; else echo "missing  $name"; missing=1; fi
+}
+
+have() { command -v "$1" >/dev/null 2>&1; }
+lua_module() { lua5.2 -e "require('$1')" >/dev/null 2>&1; }
+
+check_all() {
+    missing=0
+    report "python3"      "$(have python3 && echo 1 || echo 0)"
+    report "lua5.2"       "$(have lua5.2 && echo 1 || echo 0)"
+    report "luac5.2"      "$(have luac5.2 && echo 1 || echo 0)"
+    report "busted (5.2)" "$(have busted && have lua5.2 && lua_module busted.runner && echo 1 || echo 0)"
+    report "luacheck"     "$(have luacheck && echo 1 || echo 0)"
+    report "luacov (5.2)" "$(have lua5.2 && lua_module luacov.runner && echo 1 || echo 0)"
+    report "luacov-html"  "$(have lua5.2 && lua_module luacov.reporter.html && echo 1 || echo 0)"
+}
+
+if [[ $check_only -eq 1 ]]; then
+    check_all
+    exit $missing
+fi
+
+if ! have lua5.2 || ! have luac5.2 || ! have luarocks; then
+    echo "installing apt packages: ${APT_PACKAGES[*]}"
+    "${sudo_cmd[@]}" apt-get update -q
+    DEBIAN_FRONTEND=noninteractive "${sudo_cmd[@]}" apt-get install -y -q "${APT_PACKAGES[@]}"
+fi
+
+rock() {
+    local name="$1" version="$2"
+    if luarocks --lua-version=5.2 show "$name" 2>/dev/null | grep -q "^$name ${version%-*}"; then
+        echo "rock $name $version already installed"
+    else
+        echo "installing rock $name $version for Lua 5.2"
+        "${sudo_cmd[@]}" luarocks --lua-version=5.2 install "$name" "$version"
+    fi
+}
+
+rock busted "$BUSTED_VERSION"
+rock luacheck "$LUACHECK_VERSION"
+rock luacov "$LUACOV_VERSION"
+rock luacov-html "$LUACOV_HTML_VERSION"
+
+check_all
+exit $missing

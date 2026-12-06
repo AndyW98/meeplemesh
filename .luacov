@@ -1,0 +1,11 @@
+-- LuaCov configuration (used by `make coverage`).
+return {
+    statsfile = "build/reports/coverage/luacov.stats.out",
+    reportfile = "build/reports/coverage/index.html",
+    reporter = "html",
+    -- Measure shipped Lua only: SDK, adapters and mod entry scripts.
+    include = { "^sdk/", "^adapters/", "^mod/" },
+    exclude = { "^tests/", "luacov", "busted", "luassert", "say", "pl/", "cliargs", "system" },
+    runreport = false,
+    deletestats = false,
+}

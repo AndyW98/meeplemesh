@@ -1,0 +1,51 @@
+# MeepleMesh @VERSION@ (@CHANNEL@): installation notes
+
+MeepleMesh is a Tabletop Simulator (TTS) Global script. This release contains:
+
+| File | What |
+| --- | --- |
+@FILE_TABLE@
+
+**Status:** the bundle is built and unit-tested on Lua 5.2 outside TTS
+(mocked). In-game behaviour is only claimed where an iteration checkpoint
+records an actual TTS run. MeepleMesh is not published on the Steam Workshop
+by this release.
+
+## 1. Check the download
+
+    sha256sum -c SHA256SUMS.txt
+
+(macOS: `shasum -a 256 -c SHA256SUMS.txt`; Windows PowerShell:
+`Get-FileHash meeplemesh-@VERSION@.zip -Algorithm SHA256`, compare with the
+file.)
+
+## 2. Use a local save, never the original mod
+
+1. In TTS, load the game you want to use (or an empty table).
+2. Games > Save & Load > **Create** a new save, for example `MeepleMesh dev`.
+3. Load that save. Never install MeepleMesh into a subscribed Workshop mod
+   itself and never upload the result to the Workshop.
+
+## 3. Install the Global script (manual paste)
+
+1. Unzip `meeplemesh-@VERSION@.zip`.
+2. In TTS open the scripting editor (top bar **Scripting** or **Modding** >
+   Scripting), select the **Global** tab.
+3. Replace its contents with `global.lua` from the ZIP and click
+   **Save & Play**.
+4. Host chat shows `[MeepleMesh] MeepleMesh @VERSION@ (@CHANNEL@) loaded`.
+5. Save the game (Games > Save & Load > Save) so the script is kept.
+
+If the Global script of your save already holds other code (for example a
+game's own scripting), do not replace it: MeepleMesh does not support merging
+with other Global scripts yet.
+
+Developers can push the bundle with `tools/deploy/tts_deploy.py` instead; see
+`docs/developer/building.md` in the repository.
+
+## Security notes
+
+- Never type an API key into a script, notebook, note or chat: they are stored
+  in the save file.
+- TTS's editor port (39999) lets any local program run code in the loaded
+  game. Block inbound connections to it from other machines.

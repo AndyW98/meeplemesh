@@ -1,0 +1,255 @@
+"""Tests for tools/deploy/tts_deploy.py against a FAKE local TTS server.
+
+Mocked: nothing here talks to Tabletop Simulator. FakeTTS imitates the
+documented External Editor API (audit EE-1..EE-7): it listens on a loopback
+port, answers messageID 0 by connecting back to the editor port with
+messageID 1, and answers Save & Play (1) with a reload (1) and a print (2).
+"""
+
+import json
+import socket
+import threading
+import unittest
+
+from helpers import TempDir, quiet, write
+
+import tts_deploy
+
+BUNDLE = "-- MeepleMesh 1.2.3 (stable): global script bundle.\nprint('hi')\n"
+
+
+def free_port(family=socket.AF_INET, host="127.0.0.1"):
+    with socket.socket(family, socket.SOCK_STREAM) as s:
+        s.bind((host, 0))
+        return s.getsockname()[1]
+
+
+def ipv6_available():
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as s:
+            s.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
+
+
+class FakeTTS:
+    def __init__(self, editor_port, global_script="", global_ui="<Panel/>", host="127.0.0.1",
+                 reply_to_get=True, reply_to_save=True, family=socket.AF_INET):
+        self.host, self.family = host, family
+        self.editor_port = editor_port
+        self.states = [
+            {"name": "Global", "guid": "-1", "script": global_script, "ui": global_ui},
+            {"name": "Card", "guid": "abc123", "script": "-- card script", "ui": ""},
+        ]
+        self.reply_to_get, self.reply_to_save = reply_to_get, reply_to_save
+        self.received = []
+        self.server = socket.socket(family, socket.SOCK_STREAM)
+        self.server.bind((host, 0))
+        self.port = self.server.getsockname()[1]
+        self.server.listen(5)
+        self.server.settimeout(0.1)
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        self.thread.join(timeout=2)
+        self.server.close()
+
+    def push(self, message):
+        with socket.create_connection((self.host, self.editor_port), timeout=2) as sock:
+            sock.sendall(json.dumps(message).encode("utf-8"))
+
+    def serve(self):
+        while not self.stop.is_set():
+            try:
+                conn, _ = self.server.accept()
+            except socket.timeout:
+                continue
+            chunks = []
+            with conn:
+                conn.settimeout(2)
+                while True:
+                    data = conn.recv(65536)
+                    if not data:
+                        break
+                    chunks.append(data)
+            msg = json.loads(b"".join(chunks).decode("utf-8"))
+            self.received.append(msg)
+            if msg["messageID"] == 0 and self.reply_to_get:
+                self.push({"messageID": 2, "message": "unrelated print before reply"})
+                self.push({"messageID": 1, "scriptStates": self.states})
+            elif msg["messageID"] == 1 and self.reply_to_save:
+                for new in msg["scriptStates"]:
+                    for state in self.states:
+                        if state["guid"] == new["guid"]:
+                            state.update(new)
+                self.push({"messageID": 1, "scriptStates": self.states})
+                self.push({"messageID": 2, "message": "[MeepleMesh] loaded"})
+                self.push({"messageID": 3, "error": "oops", "errorMessagePrefix": "Global:"})
+
+
+class HostCheckTest(unittest.TestCase):
+    def test_only_exact_loopback_addresses_are_allowed(self):
+        self.assertEqual(socket.AF_INET, tts_deploy.check_host("127.0.0.1"))
+        self.assertEqual(socket.AF_INET6, tts_deploy.check_host("::1"))
+        for host in ("localhost", "0.0.0.0", "192.168.1.10", "10.0.0.2", "127.0.0.2", "::", "example.com",
+                     "", "127.0.0.1 ", "::ffff:127.0.0.1"):
+            with self.subTest(host=host), self.assertRaises(tts_deploy.DeployError):
+                tts_deploy.check_host(host)
+
+    def test_deploy_refuses_remote_host_before_opening_sockets(self):
+        with self.assertRaises(tts_deploy.DeployError) as ctx:
+            tts_deploy.deploy(BUNDLE, host="192.168.1.10", out=quiet)
+        self.assertIn("non-loopback", str(ctx.exception))
+
+    def test_cli_refuses_remote_host(self):
+        self.assertEqual(1, tts_deploy.main(["--host", "10.1.2.3", "--bundle", "/nonexistent"]))
+
+
+class MessageWhitelistTest(unittest.TestCase):
+    def test_execute_lua_and_other_ids_are_refused(self):
+        bridge = tts_deploy.EditorBridge(tts_port=free_port(), listen_port=free_port())
+        for mid in (2, 3, 4, None, "1", -1):
+            with self.subTest(mid=mid), self.assertRaises(tts_deploy.DeployError) as ctx:
+                bridge.send_message({"messageID": mid, "script": "print(1)"})
+            self.assertIn("only 0 and 1", str(ctx.exception))
+
+    def test_source_never_builds_message_3(self):
+        with open(tts_deploy.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn('"messageID": 3', src)
+        self.assertNotIn("'messageID': 3", src)
+        self.assertEqual(frozenset({0, 1}), tts_deploy.ALLOWED_MESSAGE_IDS)
+
+
+class DeployFlowTest(unittest.TestCase):
+    def run_deploy(self, fake_kwargs=None, **deploy_kwargs):
+        editor_port = free_port()
+        lines = []
+        with FakeTTS(editor_port, **(fake_kwargs or {})) as fake:
+            kwargs = dict(tts_port=fake.port, listen_port=editor_port, timeout=2.0, settle=0.3, out=lines.append)
+            kwargs.update(deploy_kwargs)
+            summary = tts_deploy.deploy(BUNDLE, **kwargs)
+        return summary, fake, lines
+
+    def test_fresh_save_gets_global_script_and_keeps_ui(self):
+        summary, fake, lines = self.run_deploy()
+        self.assertEqual([0, 1], [m["messageID"] for m in fake.received])
+        save = fake.received[1]
+        self.assertEqual([{"guid": "-1", "script": BUNDLE, "ui": "<Panel/>"}], save["scriptStates"])
+        self.assertTrue(summary["sent"])
+        self.assertTrue(summary["reloaded"])
+        self.assertEqual("-- card script", fake.states[1]["script"])  # other objects untouched
+        output = "\n".join(lines)
+        self.assertIn("[tts print] [MeepleMesh] loaded", output)
+        self.assertIn("[tts error] Global:oops", output)
+        self.assertIn("Save the game in TTS now", output)
+        self.assertNotIn("print('hi')", output)  # script contents are never printed
+
+    def test_previous_meeplemesh_bundle_is_replaced(self):
+        summary, fake, _ = self.run_deploy({"global_script": "-- MeepleMesh 1.0.0 (stable): old\n"})
+        self.assertTrue(summary["sent"])
+        self.assertEqual(BUNDLE, fake.states[0]["script"])
+
+    def test_foreign_global_script_is_protected(self):
+        with self.assertRaises(tts_deploy.DeployError) as ctx:
+            self.run_deploy({"global_script": "-- some Workshop mod's own scripting\nfunction onLoad() end\n"})
+        self.assertIn("not written by MeepleMesh", str(ctx.exception))
+
+    def test_foreign_global_script_is_protected_and_nothing_is_sent(self):
+        editor_port = free_port()
+        with FakeTTS(editor_port, global_script="x = 1") as fake:
+            with self.assertRaises(tts_deploy.DeployError):
+                tts_deploy.deploy(BUNDLE, tts_port=fake.port, listen_port=editor_port, timeout=2.0, out=quiet)
+        self.assertEqual([0], [m["messageID"] for m in fake.received])
+
+    def test_allow_replace_overrides_protection(self):
+        summary, fake, _ = self.run_deploy({"global_script": "x = 1"}, allow_replace=True)
+        self.assertTrue(summary["sent"])
+        self.assertEqual(BUNDLE, fake.states[0]["script"])
+
+    def test_dry_run_sends_only_get_scripts(self):
+        summary, fake, lines = self.run_deploy(dry_run=True)
+        self.assertEqual([0], [m["messageID"] for m in fake.received])
+        self.assertFalse(summary["sent"])
+        self.assertIn("dry run", "\n".join(lines))
+
+    def test_ui_override(self):
+        _summary, fake, _ = self.run_deploy(ui_override="<Text>new</Text>")
+        self.assertEqual("<Text>new</Text>", fake.received[1]["scriptStates"][0]["ui"])
+
+    def test_missing_ui_is_sent_as_empty_string_not_omitted(self):
+        _summary, fake, _ = self.run_deploy({"global_ui": None})
+        self.assertIn("ui", fake.received[1]["scriptStates"][0])
+        self.assertEqual("", fake.received[1]["scriptStates"][0]["ui"])
+
+    def test_no_reply_to_get_scripts_times_out(self):
+        with self.assertRaises(tts_deploy.DeployError) as ctx:
+            self.run_deploy({"reply_to_get": False}, timeout=0.5)
+        self.assertIn("no reply", str(ctx.exception))
+
+    def test_missing_reload_confirmation_is_a_warning(self):
+        summary, _fake, lines = self.run_deploy({"reply_to_save": False}, timeout=0.5)
+        self.assertTrue(summary["sent"])
+        self.assertFalse(summary["reloaded"])
+        self.assertIn("did not confirm", "\n".join(lines))
+
+    def test_reply_without_global_is_an_error(self):
+        editor_port = free_port()
+        with FakeTTS(editor_port) as fake:
+            fake.states = [s for s in fake.states if s["guid"] != "-1"]
+            with self.assertRaises(tts_deploy.DeployError) as ctx:
+                tts_deploy.deploy(BUNDLE, tts_port=fake.port, listen_port=editor_port, timeout=2.0, out=quiet)
+        self.assertIn("no Global", str(ctx.exception))
+
+    def test_tts_not_running(self):
+        with self.assertRaises(tts_deploy.DeployError) as ctx:
+            tts_deploy.deploy(BUNDLE, tts_port=free_port(), listen_port=free_port(), timeout=0.5, out=quiet)
+        self.assertIn("cannot reach TTS", str(ctx.exception))
+
+    def test_editor_port_in_use(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as busy:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen(1)
+            port = busy.getsockname()[1]
+            with self.assertRaises(tts_deploy.DeployError) as ctx:
+                tts_deploy.deploy(BUNDLE, tts_port=free_port(), listen_port=port, timeout=0.5, out=quiet)
+        self.assertIn("Close other TTS editor plugins", str(ctx.exception))
+
+    def test_non_bundle_input_is_refused(self):
+        with self.assertRaises(tts_deploy.DeployError):
+            tts_deploy.deploy("print('not a build')\n", out=quiet)
+
+    @unittest.skipUnless(ipv6_available(), "IPv6 loopback not available")
+    def test_ipv6_loopback(self):
+        editor_port = free_port(socket.AF_INET6, "::1")
+        with FakeTTS(editor_port, host="::1", family=socket.AF_INET6) as fake:
+            summary = tts_deploy.deploy(BUNDLE, host="::1", tts_port=fake.port, listen_port=editor_port,
+                                        timeout=2.0, settle=0.2, out=quiet)
+        self.assertTrue(summary["reloaded"])
+
+    def test_cli_end_to_end(self):
+        editor_port = free_port()
+        with TempDir() as tmp, FakeTTS(editor_port) as fake:
+            path = write(tmp, "global.lua", BUNDLE)
+            code = tts_deploy.main(["--bundle", path, "--tts-port", str(fake.port), "--listen-port",
+                                    str(editor_port), "--timeout", "2"])
+        self.assertEqual(0, code)
+        self.assertEqual([0, 1], [m["messageID"] for m in fake.received])
+
+
+class DecodeStreamTest(unittest.TestCase):
+    def test_concatenated_and_partial_documents(self):
+        msgs, rest = tts_deploy.decode_stream('{"a": 1}{"b": 2}\n{"c"')
+        self.assertEqual([{"a": 1}, {"b": 2}], msgs)
+        self.assertEqual('{"c"', rest)
+
+
+if __name__ == "__main__":
+    unittest.main()
