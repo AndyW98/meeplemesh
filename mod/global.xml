@@ -207,6 +207,18 @@
     </VerticalScrollView>
 
     <Text id="mm_start_status" class="mm" preferredHeight="22" alignment="MiddleLeft"></Text>
+
+    <!-- Game controls (#10, adapters/tictactoe/panel_section.lua). X is the White seat, O the Red seat. -->
+    <VerticalLayout id="mm_ttt_root" active="false" spacing="4" childForceExpandHeight="false">
+      <Text id="mm_ttt_title" class="mmHeading" preferredHeight="22" alignment="MiddleLeft">Tic-tac-toe</Text>
+      <Text id="mm_ttt_status" class="mm" preferredHeight="20" alignment="MiddleLeft"></Text>
+      <Text id="mm_ttt_ai_status" class="mm" preferredHeight="18" fontSize="11" alignment="MiddleLeft"></Text>
+      <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
+        <Button id="mm_ttt_new" preferredWidth="140" onClick="mmUiClick" tooltip="Clear the board and start again with X">New game</Button>
+        <Button id="mm_ttt_ai" preferredWidth="140" onClick="mmUiClick" tooltip="Let AI seats play, or pause them">Start AI</Button>
+        <Button id="mm_ttt_retry" active="false" preferredWidth="180" onClick="mmUiClick" tooltip="Ask the model again for the move it could not make">Retry AI move</Button>
+      </HorizontalLayout>
+    </VerticalLayout>
   </VerticalLayout>
 
   <!-- "Connect a model" setup guide (#37). Covers the settings while open.

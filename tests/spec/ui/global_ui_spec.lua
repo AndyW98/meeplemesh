@@ -72,7 +72,11 @@ describe("mod/global.lua host panel wiring", function()
         assert.equal("MeepleMesh 0.0.0-dev (dev)", ui.values.mm_version)
         assert.equal("Human", ui.values.mm_seat_White_kind)
         assert.equal("Human", ui.values.mm_seat_Red_kind)
-        assert.equal("Empty", ui.values.mm_seat_Blue_kind)
+        -- #10: the seat list comes from the adapter (X = White, O = Red); the
+        -- other colours' rows are hidden and never rendered.
+        assert.is_nil(ui.values.mm_seat_Blue_kind)
+        assert.equal("false", ui.attributes.mm_seat_Blue.active)
+        assert.equal("true", ui.attributes.mm_seat_White.active)
     end)
 
     it("hides the disputed-moves section (#9) until the adjudicator has items", function()
@@ -314,31 +318,33 @@ describe("mod/global.lua host panel wiring", function()
         assert.is_nil(state:find(SECRET, 1, true))
     end)
 
+    -- #10: the seats are the adapter's X (White) and O (Red) seats.
     it("keeps assignments intact as players join, switch colour and leave", function()
         load_global()
         onLoad("")
         mmUiEndEdit(host, "m", "mm_model")
-        mmUiClick(host, "-1", "mm_seat_Blue_kind")
-        mmUiClick(host, "-1", "mm_seat_Blue_kind") -- Blue: AI
+        mmUiClick(host, "-1", "mm_seat_Red_kind")
+        mmUiClick(host, "-1", "mm_seat_Red_kind") -- Red: AI
         local before = JSON.decode(onSave()).sections.host_config.seats
 
-        local bob = tts_ui.player("Blue", "Bob", false)
+        local bob = tts_ui.player("Red", "Bob", false)
         ui.players = { host, bob }
         onPlayerConnect(bob)
-        assert.truthy(ui.values.mm_seat_Blue_info:find("Bob"))
+        assert.truthy(ui.values.mm_seat_Red_info:find("Bob"))
         assert.truthy(ui.values.mm_start_status:find("can't start"))
 
-        bob.color = "Green"
+        bob.color = "Green" -- not a seat of this game
         onPlayerChangeColor("Green")
-        assert.equal("AI", ui.values.mm_seat_Blue_info)
-        assert.equal("Seated: Bob (seat marked Empty)", ui.values.mm_seat_Green_info)
+        assert.equal("AI", ui.values.mm_seat_Red_info)
         assert.equal("AI seats: ready", ui.values.mm_start_status)
 
+        bob.color = "Red"
+        onPlayerChangeColor("Red")
         onPlayerDisconnect(bob) -- Bob is still listed during the event here
-        assert.equal("", ui.values.mm_seat_Green_info)
+        assert.equal("AI", ui.values.mm_seat_Red_info)
         ui.players = { host }
         env.wait:advance(0)
-        assert.equal("", ui.values.mm_seat_Green_info)
+        assert.equal("AI", ui.values.mm_seat_Red_info)
 
         assert.same(before, JSON.decode(onSave()).sections.host_config.seats)
     end)
@@ -346,12 +352,12 @@ describe("mod/global.lua host panel wiring", function()
     it("treats the disconnecting player's colour as empty", function()
         load_global()
         onLoad("")
-        local bob = tts_ui.player("Blue", "Bob", false)
+        local bob = tts_ui.player("Red", "Bob", false)
         ui.players = { host, bob }
         onPlayerConnect(bob)
-        assert.equal("Seated: Bob (seat marked Empty)", ui.values.mm_seat_Blue_info)
+        assert.equal("Seated: Bob (seat marked Empty)", ui.values.mm_seat_Red_info)
         onPlayerDisconnect(bob)
-        assert.equal("", ui.values.mm_seat_Blue_info)
+        assert.equal("", ui.values.mm_seat_Red_info)
     end)
 
     it("handlers are safe before onLoad", function()
