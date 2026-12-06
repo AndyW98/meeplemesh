@@ -83,4 +83,6 @@ rock luacov "$LUACOV_VERSION"
 rock datafile "$DATAFILE_VERSION"
 
 check_all
+lua5.2 scripts/diag-luarocks.lua || true  # TEMP diagnostic
+ls -la /usr/local/lib/luarocks/rocks-5.2/ | head -5 || true  # TEMP
 exit $missing
