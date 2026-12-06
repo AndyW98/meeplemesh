@@ -31,10 +31,15 @@ file.)
 1. Unzip `meeplemesh-@VERSION@.zip`.
 2. In TTS open the scripting editor (top bar **Scripting** or **Modding** >
    Scripting), select the **Global** tab.
-3. Replace its contents with `global.lua` from the ZIP and click
-   **Save & Play**.
-4. Host chat shows `[MeepleMesh] MeepleMesh @VERSION@ (@CHANNEL@) loaded`.
-5. Save the game (Games > Save & Load > Save) so the script is kept.
+3. Replace its contents with `global.lua` from the ZIP.
+4. Open the Global **UI** (XML) editor and replace its contents with
+   `global.xml` from the ZIP. (Where TTS shows this editor depends on the
+   TTS version; this step has not been checked in game yet.)
+5. Click **Save & Play**.
+6. Host chat shows `[MeepleMesh] MeepleMesh @VERSION@ (@CHANNEL@) loaded`, and
+   the host sees a **MeepleMesh** button at the top right that opens the
+   host settings panel.
+7. Save the game (Games > Save & Load > Save) so the script is kept.
 
 If the Global script of your save already holds other code (for example a
 game's own scripting), do not replace it: MeepleMesh does not support merging

@@ -5,7 +5,10 @@ TTS (MoonSharp, Lua 5.2 based) has no runtime `require`, `load` or `io`
 (audit LUA-2..LUA-4, decision D1). This tool resolves every
 `require("module.name")` statically, starting from each entry script in
 `mod/` (`mod/global.lua` -> target `global`), and writes one self-contained
-script per target to the output directory, plus `manifest.json`.
+script per target to the output directory, plus `manifest.json`. A target's
+XML UI (`mod/<target>.xml`, e.g. `mod/global.xml`), if present, is copied
+next to its script with LF line endings and listed under the target's `ui`
+key in the manifest.
 
 It also generates the module `sdk.build_info` holding the version and release
 channel given on the command line. Nobody edits a version in source.
@@ -213,6 +216,22 @@ def read_lua(root, rel_path):
     return text
 
 
+def read_xml(root, rel_path):
+    """Read a UI XML file as UTF-8 text with LF line endings (no BOM)."""
+    with open(os.path.join(root, rel_path), "rb") as fh:
+        raw = fh.read()
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raise BuildError("%s: remove the UTF-8 byte order mark" % rel_path)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise BuildError("%s: not valid UTF-8 (%s)" % (rel_path, exc))
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if not text.endswith("\n"):
+        text += "\n"
+    return text
+
+
 def module_path(name):
     parts = name.split(".")
     if parts[0] not in MODULE_ROOTS:
@@ -355,16 +374,27 @@ def build(root, out_dir, version=DEFAULT_VERSION, channel=DEFAULT_CHANNEL, synta
         if luac:
             syntax_check(out_path, luac)
         digest = hashlib.sha256(data).hexdigest()
-        targets.append({
+        entry = {
             "target": target,
             "entry": entry_rel,
             "file": file_name,
             "bytes": len(data),
             "sha256": digest,
             "modules": sorted(modules),
-        })
+        }
         log("built %-12s %8d bytes (%.1f KiB)  sha256 %s  modules: %s" % (
             file_name, len(data), len(data) / 1024.0, digest[:16], ", ".join(sorted(modules))))
+        xml_rel = entry_rel[:-4] + ".xml"
+        if os.path.isfile(os.path.join(root, xml_rel)):
+            xml_data = read_xml(root, xml_rel).encode("utf-8")
+            xml_name = target + ".xml"
+            with open(os.path.join(out_dir, xml_name), "wb") as fh:
+                fh.write(xml_data)
+            xml_digest = hashlib.sha256(xml_data).hexdigest()
+            entry["ui"] = {"source": xml_rel, "file": xml_name, "bytes": len(xml_data), "sha256": xml_digest}
+            log("built %-12s %8d bytes (%.1f KiB)  sha256 %s  (UI XML)" % (
+                xml_name, len(xml_data), len(xml_data) / 1024.0, xml_digest[:16]))
+        targets.append(entry)
         if not luac:
             log("warning: %s not syntax-checked (luac5.2 not found)" % file_name)
     manifest = {
@@ -377,7 +407,7 @@ def build(root, out_dir, version=DEFAULT_VERSION, channel=DEFAULT_CHANNEL, synta
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8", newline="\n") as fh:
         json.dump(manifest, fh, indent=2, sort_keys=True)
         fh.write("\n")
-    total = sum(t["bytes"] for t in targets)
+    total = sum(t["bytes"] + t.get("ui", {}).get("bytes", 0) for t in targets)
     log("bundle size: %d bytes total in %d target(s); version %s, channel %s -> %s" % (
         total, len(targets), version, channel, out_dir))
     return manifest

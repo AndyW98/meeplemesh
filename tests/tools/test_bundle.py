@@ -1,5 +1,6 @@
 """Tests for tools/build/bundle.py (bundling, version stamp, reproducibility)."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -26,7 +27,7 @@ class ReproducibilityTest(unittest.TestCase):
             build_repo(b, "1.2.3", "stable")
             files_a, files_b = sorted(os.listdir(a)), sorted(os.listdir(b))
             self.assertEqual(files_a, files_b)
-            self.assertEqual(["global.lua", "manifest.json"], files_a)
+            self.assertEqual(["global.lua", "global.xml", "manifest.json"], files_a)
             for name in files_a:
                 self.assertEqual(read_bytes(os.path.join(a, name)), read_bytes(os.path.join(b, name)), name)
 
@@ -37,7 +38,7 @@ class ReproducibilityTest(unittest.TestCase):
                             "--channel", "beta"], check=True, stdout=subprocess.DEVNULL)
             subprocess.run(["python3", script, "--root", ROOT, "--out", b, "--version", "2.0.0-beta.1",
                             "--channel", "beta"], check=True, stdout=subprocess.DEVNULL, cwd=b)
-            for name in ("global.lua", "manifest.json"):
+            for name in ("global.lua", "global.xml", "manifest.json"):
                 self.assertEqual(read_bytes(os.path.join(a, name)), read_bytes(os.path.join(b, name)))
 
     def test_different_version_changes_output(self):
@@ -65,7 +66,12 @@ class VersionStampTest(unittest.TestCase):
             self.assertEqual(manifest, on_disk)
             target = on_disk["targets"][0]
             self.assertEqual("global", target["target"])
-            self.assertEqual(["sdk.build_info", "sdk.version"], target["modules"])
+            modules = target["modules"]
+            self.assertEqual(sorted(modules), modules)
+            for required in ("sdk.build_info", "sdk.version", "sdk.providers", "sdk.ui.host_panel"):
+                self.assertIn(required, modules)
+            # Test-only mocks must never ship in the mod bundle.
+            self.assertNotIn("sdk.providers.mock_transport", modules)
             self.assertEqual(os.path.getsize(os.path.join(out, "global.lua")), target["bytes"])
             text = read_bytes(os.path.join(out, "global.lua")).decode("utf-8")
             self.assertTrue(text.startswith("-- MeepleMesh 1.4.0 (stable): global script bundle.\n"))
@@ -127,6 +133,46 @@ class BundleRunsTest(unittest.TestCase):
                                     universal_newlines=True)
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn("3.1.4", result.stdout)
+
+
+class UiXmlTest(unittest.TestCase):
+    """mod/<target>.xml is copied next to the bundle and listed in the manifest."""
+
+    def test_repo_global_xml_is_bundled_byte_for_byte(self):
+        with TempDir() as out:
+            manifest = build_repo(out, "1.2.3", "stable")
+            ui = manifest["targets"][0]["ui"]
+            self.assertEqual({"source": "mod/global.xml", "file": "global.xml"},
+                             {"source": ui["source"], "file": ui["file"]})
+            data = read_bytes(os.path.join(out, "global.xml"))
+            self.assertEqual(read_bytes(os.path.join(ROOT, "mod", "global.xml")).replace(b"\r\n", b"\n"), data)
+            self.assertEqual(len(data), ui["bytes"])
+            self.assertEqual(hashlib.sha256(data).hexdigest(), ui["sha256"])
+            self.assertIn(b'visibility="Host"', data)
+
+    def test_xml_is_normalised_and_reproducible(self):
+        with TempDir() as root, TempDir() as a, TempDir() as b:
+            write(root, "mod/global.lua", "function onLoad() end\n")
+            write(root, "mod/global.xml", "<Panel id=\"p\"/>\r\n<Text/>")
+            bundle.build(root, a, syntax="off", log=quiet)
+            bundle.build(root, b, syntax="off", log=quiet)
+            self.assertEqual(b'<Panel id="p"/>\n<Text/>\n', read_bytes(os.path.join(a, "global.xml")))
+            for name in ("global.lua", "global.xml", "manifest.json"):
+                self.assertEqual(read_bytes(os.path.join(a, name)), read_bytes(os.path.join(b, name)), name)
+
+    def test_target_without_xml_has_no_ui_entry(self):
+        with TempDir() as root, TempDir() as out:
+            write(root, "mod/global.lua", "function onLoad() end\n")
+            manifest = bundle.build(root, out, syntax="off", log=quiet)
+            self.assertNotIn("ui", manifest["targets"][0])
+            self.assertFalse(os.path.exists(os.path.join(out, "global.xml")))
+
+    def test_xml_with_bom_is_rejected(self):
+        with TempDir() as root, TempDir() as out:
+            write(root, "mod/global.lua", "function onLoad() end\n")
+            write(root, "mod/global.xml", "\ufeff<Panel/>\n")
+            with self.assertRaises(bundle.BuildError):
+                bundle.build(root, out, syntax="off", log=quiet)
 
 
 class ResolutionTest(unittest.TestCase):

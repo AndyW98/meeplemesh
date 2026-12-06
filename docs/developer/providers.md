@@ -2,7 +2,7 @@
 
 How MeepleMesh talks to language-model endpoints from Tabletop Simulator (TTS).
 Issue #3. The module contract (functions, result tables, error classes, mock
-transport) is in [`sdk/providers/README.md`](../../sdk/providers/README.md);
+transport) is in [`sdk/providers/README.md`](https://github.com/AndyW98/meeplemesh/blob/main/sdk/providers/README.md);
 this page covers endpoints, verification status and the manual live check.
 
 **Labels:** **verified** = actually run in TTS or CI with evidence recorded;
