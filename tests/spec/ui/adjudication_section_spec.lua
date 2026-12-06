@@ -170,6 +170,23 @@ describe("sdk/ui/adjudication_section", function()
         assert.equal("Could not accept: boom", d[IDS.status].value)
     end)
 
+    it("clears an old error after a successful accept", function()
+        local env = new_queue(5)
+        env.q:submit(item({ action = { type = "move", entity = ENTITY, to = "boom" } }))
+        local section = new_section(env.q)
+        section.on_click(ctrl, nil, M.row_ids(1).accept)
+        local d = render(section)
+        assert.equal("true", d[IDS.status].active)
+        assert.equal("Could not accept: boom", d[IDS.status].value)
+        -- a second, working dispute: accepting it clears the remembered error
+        env.q:submit(item())
+        section.on_click(ctrl, nil, M.row_ids(2).accept)
+        assert.equal(1, env.q:count()) -- the boom item is still pending
+        local after = render(section)
+        assert.equal("false", after[IDS.status].active)
+        assert.is_nil(after[IDS.status].value)
+    end)
+
     it("revert asks the queue to move the item back", function()
         local env = new_queue(5)
         fill(env.q, 2)

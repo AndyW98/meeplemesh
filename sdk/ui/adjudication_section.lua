@@ -67,7 +67,8 @@ function M.new(opts)
         "adjudication_section needs get_queue")
     local get_queue = opts.get_queue
     local section = {}
-    local status = "" -- remembered failure message, cleared by a successful revert
+    -- Remembered failure message, cleared by a successful decision (accept or revert).
+    local status = ""
 
     function section.owns(id)
         return type(id) == "string" and id:sub(1, #M.PREFIX) == M.PREFIX
@@ -94,13 +95,15 @@ function M.new(opts)
                 status = APPLY_ERROR
             elseif applied ~= true then
                 status = "Could not accept: " .. truncate(tostring(why), MAX_REASON)
+            else
+                status = ""
             end
         else
             local called, reverted = pcall(queue.revert, queue, item.id)
             if not called then
                 status = APPLY_ERROR
             elseif reverted == true then
-                status = "" -- a successful revert clears the status
+                status = ""
             end
         end
     end
