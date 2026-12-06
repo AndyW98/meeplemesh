@@ -79,8 +79,8 @@ counter that is never reused.
 The panel section (`sdk/ui/adjudication_section.lua`, element ids prefixed
 `mm_adj_`) shows up to 3 items, oldest first, with **Accept** and **Revert**
 buttons, a "+N more waiting" line and an error line. It stays hidden while no
-queue is set. `mod/global.lua` sets the queue to nil because no game adapter
-runs in the Global script yet, so the section is not shown in this version.
+queue is set or nothing waits. Since #10, `mod/global.lua` wires a queue for
+the tic-tac-toe adapter, so the section shows while a disputed move waits.
 
 ## Adapter contract
 
@@ -103,10 +103,10 @@ to the adapter, and event data never appears in a reason string.
 
 ## Integration notes and limitations
 
-* The TTS glue is not part of this module yet. Event handlers that call
-  `handle`, and an `on_revert` that moves the object back inside
-  `guard:run(guid, ...)` so the revert is not mistaken for a human move, are
-  a later step.
+* The TTS glue is not part of this module. Since #10, `mod/global.lua` feeds
+  `onObjectDrop` into `handle`, and the tic-tac-toe board driver
+  (`adapters/tictactoe/tts_board.lua`) moves objects back inside
+  `guard:run(guid, ...)` so the revert is not mistaken for a human move.
 * Whether TTS fires object events for scripted moves is unverified (audit
   EVT-15), so the suppression guard is deliberately conservative: it marks
   the objects the board moves and ignores their events for a time window,

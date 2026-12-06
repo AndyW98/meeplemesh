@@ -51,10 +51,10 @@ so the specs are pure Lua.
 
 * **One envelope.** The Global `script_state` is a single string built by
   `persist.encode`: `{ format = "meeplemesh", version = 1, sections = { ...
-  } }`. Today `mod/global.lua` saves two sections, `host_config` (the host
-  settings) and `connector` (the setup guide's state). The state, board
-  registry and agent queue snapshots already have `serialize()` but are not
-  saved yet, because no game adapter runs in the Global script.
+  } }`. `mod/global.lua` saves `host_config` (the host settings), `connector`
+  (the setup guide's state) and, since #10, `game` (the tic-tac-toe adapter
+  snapshot, which wraps this module's `serialize()`), `board` (the GUID
+  registry) and `agents` (the agent queue).
 * **Secret scan before writing.** Every string in a section, table keys
   included, is checked with `errors.redact` (listed secrets, bearer tokens
   and `sk-` key shapes at a word start) and with the host panel's
@@ -89,7 +89,8 @@ so the specs are pure Lua.
 * The event log keeps scalars only, redacted through
   `sdk/security/redact.lua`; tables and functions are dropped, strings are
   truncated, and both the in-memory log and the serialized tail are bounded.
-* Disk persistence (#8): the envelope now exists (`persist.lua`), but state
-  snapshots are not saved yet. When they are, `state.restore(data, options)`
-  must still receive the host's current runtime options (at least `secrets`)
-  when it loads a save, because snapshots deliberately omit them.
+* Disk persistence (#8, #10): state snapshots are saved inside the game
+  adapter's section. `state.restore(data, options)` must still receive the
+  host's current runtime options (at least `secrets`) when it loads a save,
+  because snapshots deliberately omit them; the tic-tac-toe adapter takes
+  them as `state_options`.

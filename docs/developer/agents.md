@@ -25,7 +25,7 @@ but not run; **untested** = not run at all.
 | Modules bundle and load without a host `require` | run locally (Lua 5.2, stubs) | bundle smoke test during #5, not in CI |
 | `Wait.time` timers and `Wait.stop` in TTS | **untested** | needs probe P05 |
 | `printToColor` to a color with no seated player | **untested** | documented only (UI-8) |
-| Global `onLoad` wiring and invalidation on rewind | **untested** | not wired yet (see [Wiring](#wiring-for-modgloballua)) |
+| Global `onLoad` wiring and invalidation on rewind | mocked (#10) | `tests/spec/adapters/tictactoe/wiring_spec.lua`, `harness_spec.lua`; not run in TTS |
 | Optional rulebook excerpts in prompts: limits, delimiter stripping, UTF-8-safe cuts, bad hook output ignored | mocked | `tests/spec/security/observation_spec.lua`, `tests/spec/agents/queue_spec.lua` |
 | Any real model playing through the queue | **untested** | needs the owner's machine |
 
@@ -265,8 +265,10 @@ of scope (#7, #8); the queue's apply path is unchanged by #6.
 
 ## Wiring for `mod/global.lua`
 
-Not done in #5 (`mod/global.lua` belongs to the orchestrator). Suggested
-wiring once an adapter exists:
+Done in #10 for the tic-tac-toe adapter; see
+[Building an adapter](adapters.md#agents) for the real wiring (a revision
+view so the adapter's transaction owns the bump, one queue per load, paused
+until the host presses **Start AI**). The original sketch:
 
 ```lua
 local queue_mod = require("sdk.agents.queue")
