@@ -1,0 +1,84 @@
+name: Release
+
+# Every push to main: if commits since the last release include feat/fix/perf/breaking changes,
+# semantic-release picks the next version, updates CHANGELOG.md, builds the mod bundle and publishes
+# a GitHub Release. It never publishes to the Steam Workshop. See docs/developer/releasing.md.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      repair_tag:
+        description: "Publish the GitHub Release for an existing tag whose release is missing (e.g. v1.0.1). Leave empty for a normal release."
+        required: false
+        default: ""
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write       # tag, release, CHANGELOG commit
+  issues: write         # failure reports
+  pull-requests: write  # release notes links
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # full history and tags for version calculation
+          ref: ${{ inputs.repair_tag || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci
+      # Go for the MeepleMesh Connector (#37): tests in make check, cross-compiled release assets.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: connector/go.mod
+          cache-dependency-path: connector/go.sum
+      - name: Install Lua 5.2 toolchain
+        run: scripts/install-tools.sh
+
+      - name: Tests must pass before releasing
+        run: |
+          make check
+          npm run verify:bump
+
+      # The MeepleMesh Connector binaries (#37) are built by release.config.cjs's prepareCmd
+      # (connector/scripts/release.sh) and attached with the mod bundle.
+
+      - name: Publish release
+        if: inputs.repair_tag == ''
+        run: npx semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Repair: semantic-release pushed the tag and CHANGELOG commit but failed before creating the
+      # GitHub Release (it won't retry, because the tag exists). Rebuild that tag's bundle and
+      # publish it with the tag's CHANGELOG.md section as the notes.
+      - name: Publish missing release for an existing tag
+        if: inputs.repair_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.repair_tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::repair_tag must look like v1.2.3"; exit 1; }
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists."; exit 0; fi
+          version="${TAG#v}"
+          ./scripts/build-release.sh "$version"
+          if [ -x connector/scripts/release.sh ]; then ./connector/scripts/release.sh "$version"; fi
+          python3 .github/scripts/verify-release-zip.py dist "$version"
+          # This tag's CHANGELOG.md section, without its heading (inline: older tags lack helper scripts).
+          awk -v v="$version" '
+            /^## / { if (found) exit; if (index($0, "## " v " ") == 1 || index($0, "## [" v "]") == 1) { found = 1; next } }
+            found { print }
+            END { if (!found) { print "No CHANGELOG.md section for " v > "/dev/stderr"; exit 1 } }
+          ' CHANGELOG.md | sed -e '/./,$!d' > "$RUNNER_TEMP/notes.md"
+          # Connector binaries (#37) exist only for tags that contain connector/.
+          gh release create "$TAG" "dist/meeplemesh-${version}.zip" "dist/meeplemesh-${version}-INSTALL.md" dist/SHA256SUMS.txt \
+            $(ls dist/meeplemesh-connector-* 2>/dev/null) \
+            --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

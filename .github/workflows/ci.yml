@@ -1,0 +1,111 @@
+name: CI
+
+# Validation only: nothing here publishes. PRs and pushes to main / iteration branches run it.
+on:
+  push:
+    branches: [main, "iteration/**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, tests, coverage, bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Go for the MeepleMesh Connector (#37): make check runs its tests.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: connector/go.mod
+          cache-dependency-path: connector/go.sum
+      - name: Install Lua 5.2 toolchain
+        run: scripts/install-tools.sh
+      - name: Lint, unit tests and build (make check)
+        run: make check
+      - name: Coverage
+        run: make coverage
+      - name: Dev bundle and release-asset inspection
+        run: |
+          scripts/build-release.sh 0.0.0-ci dev
+          connector/scripts/release.sh 0.0.0-ci
+          python3 .github/scripts/verify-release-zip.py dist 0.0.0-ci
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            build/reports/tests/lua-junit.xml
+            build/reports/tests/tools-junit.xml
+            build/reports/coverage/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload dev bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: dev-bundle
+          path: dist/
+          retention-days: 14
+
+  release-config:
+    name: Release config (bump rules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci
+      # Runs semantic-release's commit-analyzer against sample commits using release.config.cjs.
+      - run: npm run verify:bump
+
+  docs:
+    name: Docs build (strict)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # mkdocs.yml arrives with the docs site (issue #34); until then these steps are skipped.
+      - name: Detect docs site
+        id: detect
+        run: |
+          if [ -f mkdocs.yml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::mkdocs.yml not present yet; docs build skipped"
+          fi
+      - uses: actions/setup-python@v7
+        if: steps.detect.outputs.present == 'true'
+        with:
+          python-version: "3.12"
+      - name: Install docs dependencies
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          if [ -f docs/requirements.txt ]; then pip install -r docs/requirements.txt; else pip install mkdocs-material; fi
+      - name: Build docs (strict)
+        if: steps.detect.outputs.present == 'true'
+        run: mkdocs build --strict -d site
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+
+  pr-title:
+    name: Conventional PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # Squash-merged PR titles become the commit message semantic-release reads.
+          re='^(feat|fix|perf|revert|docs|refactor|test|build|ci|chore)(\([a-z0-9-]+\))?!?: .+'
+          if [[ ! "$TITLE" =~ $re ]]; then
+            echo "::error::PR title must follow Conventional Commits, e.g. 'feat: add scanner' or 'fix(sdk): empty zone'. Got: $TITLE"
+            exit 1
+          fi

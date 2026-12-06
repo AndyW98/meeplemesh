@@ -1,0 +1,12 @@
+-- busted configuration. Run from the repository root (the Makefile does).
+-- Lua 5.2 matches the TTS dialect (audit D2); the Makefile passes --lua.
+return {
+    _all = {
+        lpath = "./?.lua;./?/init.lua;./tests/stubs/?.lua",
+        ROOT = { "tests/spec" },
+        pattern = "_spec",
+    },
+    default = {
+        output = "utfTerminal",
+    },
+}

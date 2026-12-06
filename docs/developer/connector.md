@@ -1,0 +1,368 @@
+# MeepleMesh Connector (developer notes)
+
+Issue #37. The MeepleMesh Connector is a small program that runs on the host's
+computer, keeps cloud provider API keys **outside Tabletop Simulator (TTS)** and
+adds them to inference requests from the mod. Players set it up from the
+**"Connect a model" setup guide** in the host panel; the player-facing page is
+[Connect a cloud model](../user-guide/connect-cloud-model.md).
+
+**Labels:** **verified** = run with evidence recorded; **mocked** = run against
+stand-ins (mock HTTPS upstreams, mocked TTS globals); **untested** = not run.
+**Nothing here has been run in TTS, on Windows or on macOS, or against a real
+provider.** See [What is verified](#what-is-verified).
+
+| Path | What |
+| --- | --- |
+| `connector/cmd/meeplemesh-connector/` | `main`: flags, single-instance check, banner, browser launch |
+| `connector/internal/connector/` | server, proxy, settings page, key stores, caps, redaction, autostart, tests |
+| `connector/scripts/release.sh`, `package.py` | cross-compile, package and checksum release assets |
+| `sdk/connector/client.lua` | TTS side: port probing, status/check/models |
+| `sdk/ui/connect_flow.lua` | TTS side: the guided setup section of the host panel |
+
+## Technology choice: Go
+
+Requirement: one download per platform that runs with **no language runtime,
+installer, terminal or config file**.
+
+- **Go** produces a single static executable per OS/architecture with
+  `CGO_ENABLED=0`, cross-compiled from one Linux CI runner (`GOOS`/`GOARCH`).
+  The HTTP server, TLS client, HTML templates and JSON are in the standard
+  library; `net/http/httptest` gives mock HTTPS upstreams for tests.
+- Python + PyInstaller (the fallback) cannot cross-compile (one build machine
+  per OS), produces larger, slower-starting bundles and is flagged more often
+  by antivirus heuristics. Node single-executable apps have similar issues.
+  Rust would work as well but adds a second toolchain the project does not use.
+- Toolchain: Go 1.24 (`connector/go.mod`, `GOTOOLCHAIN=local` in the Makefile
+  so nothing is downloaded implicitly). CI installs it with `actions/setup-go`.
+
+**Dependencies** (all permissive licences, read from the module sources):
+
+| Module | Version | Licence | Why |
+| --- | --- | --- | --- |
+| `github.com/zalando/go-keyring` | v0.2.8 | MIT | OS credential store (Windows Credential Manager, macOS Keychain via `/usr/bin/security`, Linux Secret Service) |
+| `github.com/danieljoos/wincred` | v1.2.3 | MIT | Windows backend of go-keyring |
+| `github.com/godbus/dbus/v5` | v5.2.2 | BSD-2-Clause | Linux Secret Service backend |
+| `golang.org/x/sys` | v0.27.0 | BSD-3-Clause | Windows registry (start with computer) |
+
+Release notes or an About page should carry these notices before a 1.0
+release (follow-up; the binaries do not embed licence texts yet).
+
+## How it works
+
+```
+TTS (host Lua) --http://127.0.0.1:47326/p/openai/v1/chat/completions--> Connector
+   no key                                                          | adds Authorization: Bearer <key>
+                                                                   v
+                                      https://api.openai.com/v1/chat/completions (fixed per provider)
+```
+
+### Port
+
+- **Default port 47326**; when it is busy the Connector tries **47327, 47328,
+  47329** in turn (`CandidatePorts` in `listen.go`). TTS probes the same list
+  (`sdk/connector/client.lua`), so the host never types a port. `--port N`
+  overrides it (then TTS only finds it if N is one of the candidates).
+- Chosen because it is outside the Windows dynamic port range (49152-65535)
+  and not a well-known development port. It was **not** checked against the
+  IANA registry (not reachable from the build environment); Linux's default
+  ephemeral range (32768-60999) includes it, which the fallback covers.
+- Starting the Connector a second time finds the running one and just opens
+  its settings page.
+
+### Endpoints (all on 127.0.0.1)
+
+| Method and path | Used by | Returns |
+| --- | --- | --- |
+| `GET /meeplemesh/status` | TTS (polling) | `app`, `api` (1), `version`, `default_provider`, `providers[]` (`id`, `label`, `key_configured`, `default_model`, `upstream_host`, `last_problem`), `key_store`, `settings_url`, `usage`, `limits`. **Never a key.** |
+| `GET /meeplemesh/check?provider=ID[&fresh=1]` | TTS | `result`: `ok`, `unverified` (provider has no model list), `no_key`, `key_rejected`, `unreachable`, `timeout`, `provider_error`, `unknown_provider`; cached 20 s |
+| `GET /meeplemesh/models?provider=ID` | TTS | sorted model ids from the provider's `GET /models` (max 300) |
+| `POST /v1/chat/completions` | TTS | forwarded to the default provider |
+| `POST /p/ID/v1/chat/completions` | TTS | forwarded to provider ID, only if it is set up |
+| `GET /` | browser | settings page |
+| `POST /settings/save`, `POST /settings/forget`, `GET /settings/diagnostics` | settings page | CSRF token required |
+| anything else | | 404 JSON |
+
+Chat requests must be `application/json`, at most 2 MiB, one JSON object with a
+non-empty `messages` list of objects; `model` is filled from the provider's
+default model when missing; `stream: true` is refused (TTS has no streaming,
+audit D8). The body is re-encoded; **no header from TTS is forwarded**. The
+upstream request carries only `Authorization`, `Accept`, `Content-Type`,
+`User-Agent` and the provider's fixed extra headers (OpenRouter: `X-Title`).
+Redirects are not followed. Replies over 16 MiB are refused.
+
+Errors are OpenAI-shaped (`{"error":{"message","type":"meeplemesh_connector","code"}}`)
+so the mod's provider module shows the message:
+
+| Situation | HTTP | `code` |
+| --- | --- | --- |
+| no key for the provider | 401 | `no_key` |
+| provider not set up / unknown | 404 | `unknown_provider` |
+| provider rejected the key (upstream 401/403; its message is replaced, it may quote the key) | 401 | `upstream_auth` |
+| provider unreachable | 502 | `upstream_unreachable` |
+| provider slower than the timeout | 504 | `upstream_timeout` |
+| request or session/day cap reached | 429 | `meeplemesh_cap_reached` |
+| malformed request | 400 / 413 / 415 | `malformed_request`, `too_large`, `bad_content_type` |
+| other upstream errors | upstream status | upstream body, key redacted |
+
+### Providers
+
+Built in: **OpenAI** (`https://api.openai.com/v1`), **OpenRouter**
+(`https://openrouter.ai/api/v1`) and **Other OpenAI-compatible service**,
+whose address the user types on the settings page (must be `https://`, no user
+info, query or fragment). None has been called with a real key (see
+[Manual live-provider check](#manual-live-provider-check-optional)).
+
+### Keys
+
+- Stored in the OS credential store under service `MeepleMesh Connector`,
+  account = provider id. At start the Connector reads a name that never
+  exists; "not found" means the store works.
+- **Fallback** (no Secret Service, e.g. a Linux desktop without a keyring, or
+  `--key-store=file`): `keys.json` in the data folder, written with mode
+  `0600` in a `0700` folder. On Windows the file inherits the user profile's
+  permissions (`%AppData%` is private to the user by default; not verified).
+  The settings page shows a yellow notice with the file path when the fallback
+  is used.
+- Data folder: `os.UserConfigDir()/MeepleMesh Connector` (`%AppData%`,
+  `~/Library/Application Support`, `~/.config`), holding `settings.json`
+  (non-secret), `usage.json` (daily counters) and, for the fallback only,
+  `keys.json`.
+- A key is pasted into a password field on the settings page, trimmed,
+  checked for length/spaces, stored, and never shown again (the page shows
+  "Key saved"). It is never logged, never in a response, never in the status.
+
+### Caps and timeout
+
+Optional, 0 = no limit: requests per session (since the Connector started),
+requests per day and tokens per day (local calendar day, persisted across
+restarts). Tokens come from the provider's `usage.total_tokens`. The
+Connector **cannot see money**: a dollar cap would need per-model prices,
+so "spend" is approximated by tokens (deviation from the issue's wording,
+documented on the settings page). The upstream timeout is 5-600 s (default
+120); TTS has its own per-request timeout in the panel.
+
+### Settings page security
+
+Served only on 127.0.0.1. Every request passes a guard that refuses:
+
+- peers that are not loopback (`RemoteAddr`), even though the listener is
+  bound to `127.0.0.1` only;
+- a `Host` header other than `127.0.0.1`, `localhost` or `[::1]` with the
+  Connector's port (**DNS rebinding**);
+- any `Origin` other than the Connector's own, and `Sec-Fetch-Site:
+  cross-site|same-site` (other web pages calling the proxy and spending the
+  user's quota).
+
+State-changing requests and diagnostics need a **per-launch random token**
+(32 bytes) embedded in the page and compared in constant time. The page sets
+a strict Content-Security-Policy (nonce scripts/styles, `form-action 'self'`,
+`frame-ancestors 'none'`), `X-Frame-Options: DENY` and `Cache-Control:
+no-store`. Notices are chosen from a fixed table; request text is never
+reflected.
+
+### Logging and diagnostics
+
+One line per event to the console window (start, port, key store, each chat
+request's provider, model, status, duration and size, refusals, settings
+changes); never bodies, headers or keys. Every line goes through a redactor
+that removes stored keys and credential-like patterns (`Bearer ...`,
+`sk-...`, `api_key=...`). The last 200 lines are kept in memory. **Copy
+diagnostics** on the settings page builds a report (version, OS, port, key
+store kind, providers with flags, limits, usage, recent log), redacts it
+again and copies it to the clipboard.
+
+### Start with my computer
+
+Off by default; a checkbox on the settings page. Windows: `HKCU\...\Run`
+value `MeepleMesh Connector`; macOS: `~/Library/LaunchAgents/com.meeplemesh.connector.plist`
+(`RunAtLoad`); Linux: `~/.config/autostart/meeplemesh-connector.desktop`.
+The login item passes `--background`, which opens the browser only if no key
+is set. On Windows the console window still appears at login (known
+limitation; a GUI-subsystem build or tray icon is a follow-up).
+
+## Threat model
+
+**Protects:**
+
+- **The key stays out of TTS**: out of saves (`onSave`, script state, UI
+  XML), chat, `log()`, notebook and other players' clients (audit section 6,
+  L1 to L12). TTS sends requests with no `Authorization` header.
+- **Out of logs, errors and status**: redaction everywhere; provider error
+  messages for rejected keys are replaced, other upstream bodies have the key
+  replaced.
+- **Other machines**: loopback bind and peer check; nobody on the LAN or the
+  internet can use the proxy.
+- **Web pages in the user's browser**: Host/Origin/Sec-Fetch checks and the
+  CSRF token stop drive-by use of the proxy, DNS rebinding and settings
+  changes.
+- **Not an open relay**: the upstream is fixed by the Connector (catalogue or
+  the address typed on its own page, HTTPS only, certificates verified, no
+  redirects). TTS can choose only among providers the user set up. Without
+  this, any script in any loaded mod could send the user's key, or route
+  requests through the user's machine, to a destination of its choosing.
+
+**Does not protect against:**
+
+- **Other software running as the same user.** Any local program can call
+  `127.0.0.1:47326` and spend the user's quota (caps limit the damage), read
+  the fallback key file, or ask the OS credential store (depending on the OS's
+  prompts). Malware on the computer is out of scope.
+- **A malicious host or mod.** Any TTS script on the host's machine (including
+  other mods loaded in the same game) can call the Connector, use the
+  configured providers and read model replies. It cannot read the key. The
+  host is trusted (docs/ARCHITECTURE.md).
+- **The provider itself**, and anyone the provider shares data with.
+- **Unsigned binaries** can be swapped by an attacker who controls the
+  download path; the SHA-256 checksums on the release page help only if the
+  user checks them.
+
+## Packaging and releases
+
+`connector/scripts/release.sh <version>` (called by semantic-release's
+`prepareCmd` after `scripts/build-release.sh`, by CI with `0.0.0-ci`, and by
+`make release`) builds with `CGO_ENABLED=0 -trimpath -buildvcs=false
+-ldflags "-s -w -buildid= -X main.version=<v>"` for:
+
+| Asset | Contents |
+| --- | --- |
+| `meeplemesh-connector-<v>-windows-x64.exe`, `-windows-arm64.exe` | the program (double-click) |
+| `meeplemesh-connector-<v>-macos-arm64.zip`, `-macos-x64.zip` | `meeplemesh-connector` (mode 0755) |
+| `meeplemesh-connector-<v>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | `meeplemesh-connector` (mode 0755) |
+
+`package.py` writes archives with fixed timestamps/owners and merges their
+SHA-256 lines into `dist/SHA256SUMS.txt`. Two builds on the same machine gave
+byte-identical files (checked here); reproducibility across Go patch versions
+or machines is not checked. `.github/scripts/verify-release-zip.py` requires
+all six assets once any is present, the right version, and a checksum line for
+every file. The assets are attached to the same GitHub Release as the mod.
+**No code signing.**
+
+### Code signing and notarization (owner decision needed)
+
+Unsigned, Windows SmartScreen shows "Windows protected your PC" and macOS
+Gatekeeper refuses to open the file until the user allows it (instructions in
+the user guide). Options, prices **unverified, check before deciding**:
+
+| Option | Covers | Approximate cost | Notes |
+| --- | --- | --- | --- |
+| Apple Developer Program (Developer ID + notarization) | macOS | about US$99/year | Removes the Gatekeeper block once notarized. Needs a macOS runner (or `rcodesign`) and an app-specific password or API key as CI secrets. Shipping a `.app` bundle would also avoid the Terminal window. |
+| Microsoft Trusted Signing (Azure) | Windows | about US$10/month | Cheapest Windows route; eligibility rules for individuals apply; SmartScreen reputation still builds over time. |
+| OV code-signing certificate from a CA | Windows | roughly US$200-500/year | Since 2023 keys must live on a hardware token or cloud HSM, which complicates CI. |
+| EV code-signing certificate | Windows | roughly US$300-700/year | Faster SmartScreen reputation; same HSM requirement. |
+| SignPath Foundation | Windows | free for qualifying open-source projects | Application and review process; signing runs in their service. |
+| Stay unsigned | both | none | Current state. Documented warnings; checksums published. |
+
+No certificates, keys or signing secrets are in the repository.
+
+## TTS side
+
+- `sdk/connector/client.lua` probes `GET /meeplemesh/status` on 47326-47329
+  (last known port first, 3 s Lua-side timeout each), validates `app` and
+  `api`, and exposes `check` and `models`. Requests use the same WebRequest
+  transport as the providers; no key is ever sent.
+- `sdk/ui/connect_flow.lua` is a host-panel section (`controller:add_section`).
+  The **Setup guide** button (always visible) opens an overlay with three
+  choices; *Cloud provider* shows four numbered steps, the release page
+  `https://github.com/AndyW98/meeplemesh/releases/latest` in a read-only text
+  field, and a status line. While the overlay is open it polls every 3 s until
+  connected. States: *searching*, *not running*, *TTS blocked localhost*,
+  *incompatible Connector*, *no key*, *checking*, *key rejected*, *provider
+  unreachable*, *provider error*, *connected*. When connected it sets the
+  connection mode to Connector, the base URL to
+  `http://127.0.0.1:<port>/p/<provider>/v1` and the model to the provider's
+  default (or a model picked from the Connector's list), and offers **Test
+  connection** (the normal #3/#4 test, through the Connector).
+- The guide opens by itself the first time the host opens the panel in a save,
+  and can be reopened any time. In Connector mode a returning host goes
+  straight to *Connected*; on load the mod probes once quietly and follows the
+  Connector to a new port.
+- **TTS blocking localhost** cannot be told apart from "not running" with
+  certainty: the flow treats WebRequest errors containing `insecure`, `not
+  allowed`, `cleartext`, `blocked` or `denied` as blocked. This is a heuristic
+  until probe P04 records TTS's real error strings.
+- **Open download page button:** omitted. The TTS API docs document no way to
+  open the system browser; probe P09 (`tools/probes/p09_open_url.lua`) checks
+  the alternatives (clickable chat links, copying from a read-only field,
+  Tablet browser).
+- Saved with the game (Global `onSave`): `connector = { seen, port,
+  provider }` only.
+
+**Gate (issue #37 dependencies):** the whole TTS side depends on TTS allowing
+plain-HTTP requests to `127.0.0.1` (audit D9, probe P04, not yet run). If P04
+shows it is blocked, the documented next step is to evaluate loopback HTTPS
+with a locally trusted certificate before continuing; that is not built.
+
+## What is verified
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Header injection, TTS headers dropped, fixed upstream, provider path routing | mocked | `go test`, `proxy_test.go` (httptest TLS upstream) |
+| Key never in logs, error replies, success replies, status, diagnostics, settings page | mocked | `proxy_test.go`, `server_test.go` |
+| Loopback-only listener, port fallback, non-loopback peers refused | mocked (real sockets on this Linux container) | `TestListenLoopbackOnlyWithFallback`, `TestGuardRefusesNonLoopbackPeers`, `TestFindRunningAndRealServer` |
+| TTS-chosen upstreams refused (unknown provider, other paths, absolute-form target, Host header, body fields), HTTPS only, certificate verified, redirects not followed | mocked | `TestRefusesTTSChosenUpstreams`, `TestCustomProviderMustBeHTTPS`, `TestUpstreamCertificateIsVerified`, `TestRedirectsAreNotFollowed` |
+| Timeouts, unreachable upstream, caps (session/day/tokens, midnight reset, persistence) | mocked | `TestTimeout`, `TestUnreachableUpstream`, caps tests |
+| Malformed requests | mocked | `TestMalformedRequests` |
+| CSRF token, Origin/Host checks, form validation, no reflection | mocked | settings page tests |
+| File key store 0600, autostart files (XDG, launchd plist) | run on Linux | `TestFileKeyStoreIsUserOnly`, `TestAutostartFiles` |
+| Windows registry autostart, macOS/Windows credential stores | **untested** (compiles for both: `GOOS=windows/darwin go vet`) | |
+| Linux binary starts, falls back to the file store without Secret Service, serves status, refuses a foreign Host, refuses chat without a key, detects a second instance | run locally (container, no browser) | manual smoke run during #37 |
+| Cross-compiled binaries for 6 targets, checksums, inspector | run locally | `connector/scripts/release.sh 0.0.0-ci` + `verify-release-zip.py`; `test_package.py` |
+| Lua client and setup flow states (not running, no key, rejected key, unreachable, TTS blocked, incompatible, fallback port, returning user, test through Connector) | mocked (WebRequest/Wait stubs) | `tests/spec/connector/client_spec.lua`, `tests/spec/ui/connect_flow_spec.lua`, `connect_flow_wiring_spec.lua` |
+| Anything in TTS, on Windows/macOS, with a real provider, browser opening, OS keychains | **untested** | checklist below |
+
+## Manual checklist (not yet run)
+
+Status: **not yet run.** Needs the owner's machines. Use a local development
+save; never record keys.
+
+| # | Check | Expected | Result |
+| --- | --- | --- | --- |
+| C-1 | Windows: download the `.exe` from a release, double-click | SmartScreen warning as documented; after "Run anyway" a console window and the settings page in the default browser | not yet run |
+| C-2 | macOS (Apple silicon and Intel): unzip, open | Gatekeeper block as documented; after allowing, Terminal window and settings page | not yet run |
+| C-3 | Linux: extract, run from a file manager and from a terminal | settings page opens (`xdg-open`); OS store used on a desktop with a keyring | not yet run |
+| C-4 | Save a key for each OS; check Credential Manager / Keychain Access / Seahorse | entry `MeepleMesh Connector` / provider id; no `keys.json` | not yet run |
+| C-5 | Start a second copy | it opens the running one's page and exits | not yet run |
+| C-6 | Occupy 47326 (e.g. `python3 -m http.server 47326 --bind 127.0.0.1`), start the Connector | uses 47327; TTS still finds it | not yet run |
+| C-7 | From another computer on the LAN, open `http://<host-ip>:47326/` | connection refused | not yet run |
+| C-8 | "Start the Connector when I log in" on, log out and in; then off | starts at login without opening the browser (key set); entry removed when off | not yet run |
+| C-9 | Copy diagnostics | report in clipboard, no key, no full paths of personal folders beyond the data folder | not yet run |
+| T-1 | TTS: open the panel in a new save | setup guide opens with three choices | not yet run |
+| T-2 | Cloud provider, Connector not running | "not running" and steps; download address can be copied (P09 URL-3) | not yet run |
+| T-3 | Start the Connector without a key | flow switches to "no key" within ~3 s and shows the Connector page address | not yet run |
+| T-4 | Save a wrong key, then a right one | "rejected", then "Connected" without clicking anything | not yet run |
+| T-5 | Disconnect the internet with the Connector running | "cannot reach" | not yet run |
+| T-6 | Test connection, then play one AI decision | test passes through the Connector; one decision completes | not yet run (needs #5) |
+| T-7 | Save, reload; reopen the guide | goes straight to "Connected" | not yet run |
+| T-8 | Search the save file for the key and for `Bearer` (`tools/probes/scan_save.py` style) | not found | not yet run |
+| T-9 | If P04 shows TTS blocks `http://127.0.0.1` | flow shows "TTS blocked"; record the real error text for the heuristic | not yet run |
+
+## Manual live-provider check (optional)
+
+Not part of CI. With your own key and a small cap (for example 5 requests per
+session): start the Connector, save the key, then
+
+```sh
+curl -s http://127.0.0.1:47326/meeplemesh/check?provider=openai
+curl -s -X POST http://127.0.0.1:47326/p/openai/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"<model>","messages":[{"role":"user","content":"Reply OK"}]}'
+```
+
+Record date, Connector version, OS, provider, model, HTTP status and latency
+here. Never record the key or full responses.
+
+| Date | Version | OS | Provider | Model | Result |
+| --- | --- | --- | --- | --- | --- |
+| — | — | — | — | — | **not yet run** |
+
+## Deferred / follow-up
+
+- In-game verification (T-1 to T-9) and real-OS checks (C-1 to C-9): owner.
+- Loopback HTTPS with a locally trusted certificate, if P04 blocks plain HTTP.
+- An "Open download page" button, if P09 finds a supported way.
+- Screenshots in the user guide for SmartScreen/Gatekeeper (text steps only
+  for now; screenshots need the real dialogs).
+- Code signing/notarization (owner decision above); a macOS `.app` bundle and
+  a Windows build without a console window (tray icon).
+- Licence notices for bundled Go modules in the release.
+- Dollar spend caps (needs per-model prices).

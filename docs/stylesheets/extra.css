@@ -1,0 +1,22 @@
+/* Dark slate surfaces with a warm "meeple" amber accent. */
+[data-md-color-scheme="slate"] {
+  --md-hue: 225;
+  --md-default-bg-color: #1d2028;
+  --md-code-bg-color: #171a20;
+  --md-footer-bg-color: #101216;
+  --md-footer-bg-color--dark: #0b0d10;
+}
+:root, [data-md-color-primary="custom"] {
+  --md-primary-fg-color: #171a20;
+  --md-primary-fg-color--light: #252a33;
+  --md-primary-fg-color--dark: #101216;
+  --md-primary-bg-color: #eceef2;
+}
+[data-md-color-accent="custom"] {
+  --md-accent-fg-color: #f2b84b;
+  --md-accent-fg-color--transparent: #f2b84b1a;
+}
+[data-md-color-scheme="slate"] .md-typeset a { color: #f2b84b; }
+[data-md-color-scheme="slate"] .md-nav__link--active,
+[data-md-color-scheme="slate"] .md-nav__item .md-nav__link--active,
+[data-md-color-scheme="slate"] .md-nav__link:is(:focus, :hover) { color: #f2b84b; }

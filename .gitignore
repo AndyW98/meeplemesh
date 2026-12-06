@@ -1,0 +1,54 @@
+# Build outputs (generated; never commit)
+/build/
+/dist/
+
+# Coverage and test run artefacts
+luacov.stats.out
+luacov.report.out
+luacov.*
+
+# Node tooling (release automation)
+node_modules/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# Tabletop Simulator saves and local game data (never commit; they hold
+# scripts, private state and often proprietary content)
+*.tts
+*.bson
+/saves/
+Saves/
+TS_Save_*.json
+TS_Save_*.png
+*.save.json
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*credentials*.json
+secrets.*
+
+# Rulebooks and proprietary assets (user-provided, never redistributed)
+*.pdf
+rulebooks/
+assets/proprietary/
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Built documentation site
+/public/
+/site/

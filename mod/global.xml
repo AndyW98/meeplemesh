@@ -1,0 +1,241 @@
+<!--
+  mod/global.xml: MeepleMesh Global UI (issue #4). Bundled to build/mod/global.xml.
+
+  Host only: the toggle button and the panel use visibility="Host" (audit D10;
+  not "Admin", which includes promoted players). Whether TTS still sends hidden
+  elements to other clients is NOT verified (audit UI-2, L8), so nothing
+  secret is ever written into this UI: the key field (custom mode, disabled by
+  default, gated on probe P07) is cleared by script as soon as it is edited.
+
+  Element ids must match sdk/ui/host_panel.lua and, for the "Connect a model" setup
+  guide (#37, ids mm_flow_* and mm_connect_*), sdk/ui/connect_flow.lua
+  (tests/spec/ui/global_xml_spec.lua, tests/spec/ui/connect_flow_spec.lua).
+  Handlers: mmUiClick (buttons), mmUiEndEdit (inputs), mmUiKeyEndEdit (key).
+  Texts below are placeholders; the script sets them on load.
+-->
+<Defaults>
+  <Text class="mm" color="#FFFFFF" fontSize="13"/>
+  <Text class="mmHeading" color="#FFFFFF" fontSize="15" fontStyle="Bold" alignment="MiddleLeft"/>
+  <Text class="mmMsg" fontSize="11" alignment="MiddleLeft" color="#FF6B6B"/>
+  <Button class="mm" fontSize="13"/>
+  <InputField class="mm" fontSize="13"/>
+</Defaults>
+
+<Button id="mm_toggle" visibility="Host" rectAlignment="UpperRight" offsetXY="-10 -60" width="120" height="30"
+        onClick="mmUiClick" tooltip="MeepleMesh host settings">MeepleMesh</Button>
+
+<Panel id="mm_panel" visibility="Host" active="false" rectAlignment="MiddleCenter" width="720" height="720"
+       color="#1E1E1EF0" allowDragging="true" returnToOriginalPositionWhenReleased="false">
+  <VerticalLayout padding="12" spacing="6" childForceExpandHeight="false">
+
+    <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
+      <Text class="mmHeading" preferredWidth="300">MeepleMesh host settings</Text>
+      <Text id="mm_version" class="mm" preferredWidth="320" alignment="MiddleRight" fontSize="11">version</Text>
+      <Button id="mm_close" preferredWidth="40" onClick="mmUiClick">X</Button>
+    </HorizontalLayout>
+
+    <!-- Connection -->
+    <Text class="mmHeading" preferredHeight="22">Connect a model</Text>
+    <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
+      <Text class="mm" preferredWidth="110" alignment="MiddleLeft">Connection</Text>
+      <Button id="mm_mode" preferredWidth="320" onClick="mmUiClick">mode</Button>
+      <Button id="mm_connect_open" preferredWidth="130" onClick="mmUiClick"
+              tooltip="Step-by-step help to connect a model">Setup guide</Button>
+    </HorizontalLayout>
+    <Text id="mm_mode_hint" class="mm" preferredHeight="20" fontSize="11" alignment="MiddleLeft"></Text>
+
+    <HorizontalLayout id="mm_preset_row" preferredHeight="30" childForceExpandWidth="false" spacing="8">
+      <Text class="mm" preferredWidth="110" alignment="MiddleLeft">Server</Text>
+      <Button id="mm_preset" preferredWidth="200" onClick="mmUiClick">preset</Button>
+    </HorizontalLayout>
+
+    <!-- Connector summary (#37), shown in connector mode. The steps are in the
+         setup guide overlay (mm_flow) below. -->
+    <VerticalLayout id="mm_connect_slot" active="false" preferredHeight="24" childForceExpandHeight="false">
+      <Text id="mm_connect_summary" class="mm" fontSize="11" alignment="MiddleLeft">Start the MeepleMesh Connector on this computer, then test the connection.</Text>
+    </VerticalLayout>
+
+    <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
+      <Text class="mm" preferredWidth="110" alignment="MiddleLeft">Base URL</Text>
+      <InputField id="mm_base_url" preferredWidth="560" characterLimit="2048" placeholder="http://127.0.0.1:11434/v1"
+                  onEndEdit="mmUiEndEdit"/>
+    </HorizontalLayout>
+    <Text id="mm_base_url_msg" class="mmMsg" preferredHeight="16" active="false"></Text>
+
+    <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
+      <Text class="mm" preferredWidth="110" alignment="MiddleLeft">Model</Text>
+      <InputField id="mm_model" preferredWidth="300" characterLimit="200" placeholder="model name"
+                  onEndEdit="mmUiEndEdit"/>
+      <Text class="mm" preferredWidth="90" alignment="MiddleRight">Timeout (s)</Text>
+      <InputField id="mm_timeout" preferredWidth="70" characterLimit="4" characterValidation="Decimal"
+                  onEndEdit="mmUiEndEdit"/>
+    </HorizontalLayout>
+    <Text id="mm_model_msg" class="mmMsg" preferredHeight="16" active="false"></Text>
+    <Text id="mm_timeout_msg" class="mmMsg" preferredHeight="16" active="false"></Text>
+
+    <!-- API key (custom mode only). Not masked: TTS documents no masked input
+         (audit D11). The row is hidden unless in-TTS key entry is enabled. -->
+    <Text id="mm_key_warning" class="mmMsg" preferredHeight="44" color="#FFC857" active="false"></Text>
+    <HorizontalLayout id="mm_key_row" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="8">
+      <Text class="mm" preferredWidth="110" alignment="MiddleLeft">API key</Text>
+      <InputField id="mm_key" preferredWidth="300" characterLimit="512" placeholder="type, then click away"
+                  onEndEdit="mmUiKeyEndEdit"/>
+      <Button id="mm_key_clear" preferredWidth="90" onClick="mmUiClick">Forget key</Button>
+      <Text id="mm_key_status" class="mm" preferredWidth="160" fontSize="11">No key set</Text>
+    </HorizontalLayout>
+
+    <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
+      <Button id="mm_test" preferredWidth="160" onClick="mmUiClick">Test connection</Button>
+      <Text id="mm_test_status" class="mm" preferredWidth="510" alignment="MiddleLeft">Not tested yet</Text>
+    </HorizontalLayout>
+
+    <!-- Seats -->
+    <Text class="mmHeading" preferredHeight="22">Seats</Text>
+    <HorizontalLayout preferredHeight="18" childForceExpandWidth="false" spacing="4">
+      <Text class="mm" preferredWidth="70" fontSize="11">Seat</Text>
+      <Text class="mm" preferredWidth="70" fontSize="11">Player</Text>
+      <Text class="mm" preferredWidth="150" fontSize="11">Model override</Text>
+      <Text class="mm" preferredWidth="70" fontSize="11">Budget</Text>
+      <Text class="mm" preferredWidth="60" fontSize="11">Timeout</Text>
+      <Text class="mm" preferredWidth="180" fontSize="11">Status</Text>
+    </HorizontalLayout>
+    <VerticalScrollView preferredHeight="300" color="#00000000">
+      <VerticalLayout spacing="2" childForceExpandHeight="false" height="330">
+      <HorizontalLayout id="mm_seat_White" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_White_label" class="mm" preferredWidth="70" alignment="MiddleLeft">White</Text>
+        <Button id="mm_seat_White_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_White_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_White_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_White_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_White_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_seat_Brown" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_Brown_label" class="mm" preferredWidth="70" alignment="MiddleLeft">Brown</Text>
+        <Button id="mm_seat_Brown_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_Brown_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_Brown_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_Brown_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_Brown_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_seat_Red" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_Red_label" class="mm" preferredWidth="70" alignment="MiddleLeft">Red</Text>
+        <Button id="mm_seat_Red_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_Red_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_Red_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_Red_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_Red_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_seat_Orange" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_Orange_label" class="mm" preferredWidth="70" alignment="MiddleLeft">Orange</Text>
+        <Button id="mm_seat_Orange_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_Orange_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_Orange_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_Orange_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_Orange_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_seat_Yellow" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_Yellow_label" class="mm" preferredWidth="70" alignment="MiddleLeft">Yellow</Text>
+        <Button id="mm_seat_Yellow_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_Yellow_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_Yellow_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_Yellow_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_Yellow_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_seat_Green" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_Green_label" class="mm" preferredWidth="70" alignment="MiddleLeft">Green</Text>
+        <Button id="mm_seat_Green_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_Green_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_Green_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_Green_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_Green_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_seat_Teal" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_Teal_label" class="mm" preferredWidth="70" alignment="MiddleLeft">Teal</Text>
+        <Button id="mm_seat_Teal_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_Teal_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_Teal_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_Teal_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_Teal_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_seat_Blue" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_Blue_label" class="mm" preferredWidth="70" alignment="MiddleLeft">Blue</Text>
+        <Button id="mm_seat_Blue_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_Blue_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_Blue_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_Blue_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_Blue_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_seat_Purple" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_Purple_label" class="mm" preferredWidth="70" alignment="MiddleLeft">Purple</Text>
+        <Button id="mm_seat_Purple_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_Purple_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_Purple_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_Purple_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_Purple_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_seat_Pink" preferredHeight="30" spacing="4" childForceExpandWidth="false">
+        <Text id="mm_seat_Pink_label" class="mm" preferredWidth="70" alignment="MiddleLeft">Pink</Text>
+        <Button id="mm_seat_Pink_kind" preferredWidth="70" onClick="mmUiClick">Empty</Button>
+        <InputField id="mm_seat_Pink_model" preferredWidth="150" placeholder="(default model)" characterLimit="200" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_seat_Pink_budget" preferredWidth="70" onClick="mmUiClick">Medium</Button>
+        <InputField id="mm_seat_Pink_timeout" preferredWidth="60" placeholder="(default)" characterLimit="4" characterValidation="Decimal" onEndEdit="mmUiEndEdit"/>
+        <Text id="mm_seat_Pink_info" class="mm" preferredWidth="180" fontSize="11" alignment="MiddleLeft"></Text>
+      </HorizontalLayout>
+      </VerticalLayout>
+    </VerticalScrollView>
+
+    <Text id="mm_start_status" class="mm" preferredHeight="22" alignment="MiddleLeft"></Text>
+  </VerticalLayout>
+
+  <!-- "Connect a model" setup guide (#37). Covers the settings while open.
+       TTS documents no way to open a web page in the system browser (probe P09),
+       so the download address is a read-only field the host can copy; there is
+       no "Open download page" button. -->
+  <Panel id="mm_flow" active="false" width="720" height="720" color="#1E1E1EFF">
+    <VerticalLayout padding="14" spacing="6" childForceExpandHeight="false">
+      <HorizontalLayout preferredHeight="32" childForceExpandWidth="false" spacing="8">
+        <Text class="mmHeading" preferredWidth="520">Connect a model</Text>
+        <Button id="mm_flow_close" preferredWidth="160" onClick="mmUiClick">Back to settings</Button>
+      </HorizontalLayout>
+
+      <VerticalLayout id="mm_flow_choices" spacing="6" childForceExpandHeight="false">
+        <Text class="mm" preferredHeight="26" alignment="MiddleLeft">How should the AI players think? Pick one; you can change it later.</Text>
+        <Button id="mm_flow_choose_local" preferredHeight="40" onClick="mmUiClick">Local model on this computer (no key)</Button>
+        <Text class="mm" preferredHeight="34" fontSize="11" alignment="UpperLeft">A model program such as Ollama or LM Studio runs on this computer. No account or key needed, but the computer must be fast enough.</Text>
+        <Button id="mm_flow_choose_cloud" preferredHeight="40" onClick="mmUiClick">Cloud provider (uses MeepleMesh Connector)</Button>
+        <Text class="mm" preferredHeight="34" fontSize="11" alignment="UpperLeft">Use a provider such as OpenAI or OpenRouter with your own API key. A small helper program, the MeepleMesh Connector, keeps the key on your computer, outside Tabletop Simulator.</Text>
+        <Button id="mm_flow_choose_custom" preferredHeight="40" onClick="mmUiClick">Advanced: custom endpoint</Button>
+        <Text class="mm" preferredHeight="22" fontSize="11" alignment="UpperLeft">Any OpenAI-compatible address. For experts.</Text>
+      </VerticalLayout>
+
+      <VerticalLayout id="mm_flow_cloud" active="false" spacing="5" childForceExpandHeight="false">
+        <Text id="mm_flow_status" class="mm" preferredHeight="24" fontSize="14" fontStyle="Bold" alignment="MiddleLeft">status</Text>
+        <Text id="mm_flow_next" class="mm" preferredHeight="44" alignment="UpperLeft"></Text>
+        <Text id="mm_flow_providers" class="mm" preferredHeight="18" fontSize="11" alignment="MiddleLeft"></Text>
+        <HorizontalLayout id="mm_flow_settings_row" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="8">
+          <Text class="mm" preferredWidth="140" alignment="MiddleLeft">Connector page</Text>
+          <InputField id="mm_flow_settings_url" preferredWidth="530" readOnly="true" onEndEdit="mmUiEndEdit"/>
+        </HorizontalLayout>
+        <HorizontalLayout id="mm_flow_connected_row" active="false" preferredHeight="32" childForceExpandWidth="false" spacing="8">
+          <Button id="mm_flow_provider" preferredWidth="260" onClick="mmUiClick">Provider</Button>
+          <Button id="mm_flow_model" preferredWidth="420" onClick="mmUiClick">Model</Button>
+        </HorizontalLayout>
+        <VerticalLayout id="mm_flow_steps" spacing="4" childForceExpandHeight="false">
+          <Text id="mm_flow_step1" class="mm" preferredHeight="36" alignment="UpperLeft"></Text>
+          <InputField id="mm_flow_url" preferredHeight="30" readOnly="true" onEndEdit="mmUiEndEdit"/>
+          <Text class="mm" preferredHeight="18" fontSize="11" alignment="MiddleLeft">Click the box, press Ctrl+A then Ctrl+C (Cmd on a Mac) to copy, and paste it into your browser's address bar.</Text>
+          <Text id="mm_flow_step2" class="mm" preferredHeight="36" alignment="UpperLeft"></Text>
+          <Text id="mm_flow_step3" class="mm" preferredHeight="36" alignment="UpperLeft"></Text>
+          <Text id="mm_flow_step4" class="mm" preferredHeight="22" alignment="UpperLeft"></Text>
+        </VerticalLayout>
+        <HorizontalLayout preferredHeight="32" childForceExpandWidth="false" spacing="8">
+          <Button id="mm_flow_retry" preferredWidth="140" onClick="mmUiClick">Check again</Button>
+          <Button id="mm_flow_test" preferredWidth="150" onClick="mmUiClick">Test connection</Button>
+          <Button id="mm_flow_done" preferredWidth="100" onClick="mmUiClick">Done</Button>
+          <Button id="mm_flow_back" preferredWidth="150" onClick="mmUiClick">Other options</Button>
+        </HorizontalLayout>
+        <Text id="mm_flow_test_status" class="mm" preferredHeight="22" alignment="MiddleLeft"></Text>
+      </VerticalLayout>
+    </VerticalLayout>
+  </Panel>
+</Panel>
