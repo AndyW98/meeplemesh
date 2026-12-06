@@ -216,6 +216,9 @@ describe("adapters/tictactoe adapter", function()
             assert.is_false(ok)
             assert.equal("duplicate", why)
             assert.same(before, fingerprint(game))
+            -- an exact replay is reported as a duplicate, not just as stale
+            assert.same({ false, "duplicate" }, { game.apply(a) })
+            assert.same(before, fingerprint(game))
             assert.is_true(game.is_duplicate(a.idempotency_key))
             assert.is_false(game.is_duplicate("never-used"))
             assert.same(before, fingerprint(game)) -- the probe itself changes nothing
