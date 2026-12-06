@@ -171,6 +171,14 @@ function Controller:has_key()
     return secrets[self] ~= nil
 end
 
+--- True if `text` contains the in-memory API key. Never returns the key;
+-- used by the save secret scan (sdk/state/persist.lua is_secret).
+function Controller:leaks_key(text)
+    local key = secrets[self]
+    if not key or type(text) ~= "string" or #key < 4 then return false end
+    return string.find(text, key, 1, true) ~= nil
+end
+
 --- The config a provider request should use, for `seat` or the default.
 -- Adds the in-memory key only in custom mode (local: no key; connector:
 -- the Connector holds the key).

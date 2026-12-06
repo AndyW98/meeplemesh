@@ -372,6 +372,28 @@ describe("sdk.ui.host_panel", function()
             assert.is_nil(panel:request_config().api_key)
         end)
 
+        it("leaks_key reports whether text contains the in-memory key, never the key", function()
+            local panel = new_panel({ allow_key_entry = true })
+            assert.is_false(panel:leaks_key("x " .. SECRET .. " y")) -- no key yet
+            panel:on_click(HOST, IDS.mode)
+            panel:on_click(HOST, IDS.mode) -- custom
+            panel:on_end_edit(HOST, "https://api.example.com/v1", IDS.base_url)
+            panel:on_end_edit(HOST, "m", IDS.model)
+            assert.is_true(panel:on_key_end_edit(HOST, SECRET, IDS.key))
+            assert.is_true(panel:has_key())
+            assert.is_true(panel:leaks_key("x " .. SECRET .. " y"))
+            assert.equal("boolean", type(panel:leaks_key("x " .. SECRET .. " y")))
+            assert.is_false(panel:leaks_key("other text"))
+            assert.is_false(panel:leaks_key(nil))
+            assert.is_false(panel:leaks_key(42))
+            assert.is_false(panel:leaks_key({}))
+            assert.equal("boolean", type(panel:leaks_key("other text")))
+            -- forgetting the key stops the leak
+            panel:on_click(HOST, IDS.key_clear)
+            assert.is_false(panel:has_key())
+            assert.is_false(panel:leaks_key("x " .. SECRET .. " y"))
+        end)
+
         it("never adds the key outside custom mode or for non-hosts", function()
             local panel, ui = new_panel({ allow_key_entry = true })
             assert.is_false(panel:on_key_end_edit(HOST, SECRET, IDS.key)) -- local mode

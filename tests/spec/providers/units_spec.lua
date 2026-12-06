@@ -94,6 +94,20 @@ describe("sdk/providers/errors.lua", function()
         assert.is_nil(string.find(e.message, string.sub(h.KEY, 1, 12), 1, true))
     end)
 
+    it("masks sk- key shapes only at a word start", function()
+        local changed = { "sk-abc123", "key sk-abc123", "key=sk-abc123", '{"k":"sk-abc123"}', "(sk-abc123)",
+            "url?key=sk-abc123&x=1" }
+        for _, s in ipairs(changed) do
+            local out = errors.redact(s, nil)
+            assert.is_nil(string.find(out, "abc123", 1, true), s)
+            assert.truthy(string.find(out, "[REDACTED]", 1, true), s)
+        end
+        local unchanged = { "task-runner", "risk-v2", "whisk-large", "deepseek-v4", "Desk-lamp" }
+        for _, s in ipairs(unchanged) do
+            assert.equal(s, errors.redact(s, nil), s)
+        end
+    end)
+
     it("recognises sensitive header names", function()
         for _, n in ipairs({ "Authorization", "x-api-key", "X-Auth-Token", "api_secret", "Cookie" }) do
             assert.is_true(errors.is_sensitive_header(n), n)

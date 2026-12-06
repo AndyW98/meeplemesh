@@ -5,8 +5,8 @@ transactions, seeded RNG and snapshots (serialize/restore). The authoritative
 state lives in host Lua; board objects are only a projection of it.
 
 **Does not own:** game rules (adapters), board objects (`sdk/board`),
-persistence of secrets (never), disk save format (the host decides how to
-store `serialize()` output; #8).
+persistence of secrets (never), when a save happens (the host decides; the
+save-file envelope is `persist.lua`, #8).
 
 Status: implemented for #6 (iteration 2): entity store, transactional
 mutations with rollback, stale/duplicate rejection, seeded deterministic RNG,
@@ -22,6 +22,7 @@ so the specs are pure Lua.
 | `rng.lua` | Seeded deterministic MINSTD generator: `int/shuffle/serialize/restore` |
 | `eventlog.lua` | Bounded, redacted, metadata-only event log |
 | `state.lua` | Entities, transactions, RNG + log wiring, snapshot serialize/restore |
+| `persist.lua` | The save-file envelope for the Global `script_state`: versioned sections, secret scan before writing, byte budget, legacy and newer-version handling |
 
 ## Contracts (summary)
 
@@ -46,6 +47,33 @@ so the specs are pure Lua.
   working after a load. Secrets never enter state, revisions or events;
   observations for agents still go through `sdk/security/observation`.
 
+## Save file (issue #8)
+
+* **One envelope.** The Global `script_state` is a single string built by
+  `persist.encode`: `{ format = "meeplemesh", version = 1, sections = { ...
+  } }`. Today `mod/global.lua` saves two sections, `host_config` (the host
+  settings) and `connector` (the setup guide's state). The state, board
+  registry and agent queue snapshots already have `serialize()` but are not
+  saved yet, because no game adapter runs in the Global script.
+* **Secret scan before writing.** Every string in a section, table keys
+  included, is checked with `errors.redact` (listed secrets, bearer tokens
+  and `sk-` key shapes at a word start) and with the host panel's
+  `leaks_key` check of the in-memory key. A section containing one is
+  dropped, never written, and the host sees one chat warning naming the
+  section, never the value.
+* **Byte budget.** The `script_state` limit is undocumented (audit SP-5,
+  decision D3), so `encode` defaults to 60000 bytes. Sections listed in
+  `drop_order` are dropped first while the text is too large; with nothing
+  left to drop the save fails instead of risking the unknown limit.
+* **Failure handling.** A failed save in `mod/global.lua` keeps the
+  previous save text, seeded from the text `onLoad` loaded, so a failed
+  first save cannot wipe the file. Warnings print once per distinct
+  problem, not on every ~10 s rewind checkpoint.
+* **Loading.** An empty `script_state` is a fresh game. A save in the
+  earlier format, without an envelope, loads as legacy. A corrupt save
+  starts with defaults and warns. A save from a newer MeepleMesh version
+  is not loaded and is written back unchanged, so it is never overwritten.
+
 ## Integration notes and limitations
 
 * The agent queue (issue #5) still reads and bumps `revision.lua` directly
@@ -61,6 +89,7 @@ so the specs are pure Lua.
 * The event log keeps scalars only, redacted through
   `sdk/security/redact.lua`; tables and functions are dropped, strings are
   truncated, and both the in-memory log and the serialized tail are bounded.
-* Disk persistence (#8) must call `state.restore(data, options)` with the
-  host's current runtime options (at least `secrets`) when it loads a save,
-  because snapshots deliberately omit them.
+* Disk persistence (#8): the envelope now exists (`persist.lua`), but state
+  snapshots are not saved yet. When they are, `state.restore(data, options)`
+  must still receive the host's current runtime options (at least `secrets`)
+  when it loads a save, because snapshots deliberately omit them.

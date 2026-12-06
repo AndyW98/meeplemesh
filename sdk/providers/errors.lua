@@ -52,7 +52,9 @@ end
 
 --- Remove secrets from `text`. `secrets` is a list of strings (API key and
 -- sensitive header values). Also masks bearer tokens and common key shapes,
--- in case a server echoes part of a key back in an error body.
+-- in case a server echoes part of a key back in an error body. Key shapes are
+-- matched only at a word start ("sk-" at the beginning of the text or directly
+-- after a non-alphanumeric character), so words like "task-runner" are not masked.
 function M.redact(text, secrets)
     text = tostring(text or "")
     for _, secret in ipairs(secrets or {}) do
@@ -61,7 +63,8 @@ function M.redact(text, secrets)
         end
     end
     text = string.gsub(text, "([Bb]earer%s+)[%w%-%._~%+/=%*]+", "%1" .. REDACTED)
-    text = string.gsub(text, "sk%-[%w%-_%*]+", REDACTED)
+    text = string.gsub(text, "^sk%-[%w%-_%*]+", REDACTED)
+    text = string.gsub(text, "([^%w])sk%-[%w%-_%*]+", "%1" .. REDACTED)
     return text
 end
 
