@@ -47,7 +47,7 @@ commit above.
 ### Probes
 
 Every runtime claim that needs in-game confirmation names a probe (P01 to P08,
-M1 to M7) in [`tools/probes/`](../../tools/probes/README.md). The probes have
+M1 to M7) in [`tools/probes/`](https://github.com/AndyW98/meeplemesh/blob/main/tools/probes/README.md). The probes have
 **not been run**. Their results table is pre-filled "not yet run".
 
 ---
