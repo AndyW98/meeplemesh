@@ -60,7 +60,12 @@ hand-edited. Unbundled (unit tests) the defaults are `0.0.0-dev` / `dev`. The ho
   for a day (configurable); opt-out is persisted.
 * `checker:take_announcement()` returns a one-line chat message once per release for the host.
 
-## Wiring (orchestrator steps; `mod/global.lua`, `mod/global.xml`, `sdk/ui` untouched by #33)
+## Wiring
+
+`mod/global.lua` and `mod/global.xml` follow these steps (wired in iteration 3; mocked specs in
+`tests/spec/updates/global_wiring_spec.lua`). The host panel was raised to 870 px for the section,
+and the announcement uses `print()`, which reaches the host only (audit UI-8). The panel layout
+and the in-game check are **unverified** until the owner runs them.
 
 1. **XML.** Paste `sdk/updates/section.xml` into the `mm_panel` `VerticalLayout` in
    `mod/global.xml` (for example below the header row). It uses existing classes and the shared

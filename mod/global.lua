@@ -23,6 +23,8 @@ local adjudicate_mod = require("sdk.board.adjudicate")
 local ttt = require("adapters.tictactoe.adapter")
 local ttt_board = require("adapters.tictactoe.tts_board")
 local ttt_section = require("adapters.tictactoe.panel_section")
+local updates_mod = require("sdk.updates.checker")
+local updates_section = require("sdk.updates.panel_section")
 
 -- In-TTS API key entry (audit D12): OFF until probe P07 shows that text typed
 -- into a visibility="Host" InputField reaches neither the save file nor other
@@ -42,6 +44,9 @@ local flow = nil
 -- The host adjudication queue (sdk/board/adjudicate.lua) for physical moves
 -- the adapter refused; its panel section shows while a move waits.
 local adjudicator = nil
+-- Update checks (issue #33, sdk/updates): rebuilt on every onLoad; the old
+-- checker is disposed so its late replies are ignored (audit D15).
+local updates = nil
 
 -- The running game (rebuilt on every onLoad, which also runs on rewind):
 -- the adapter with its sdk/state state, the GUID registry, the suppression
@@ -367,6 +372,7 @@ function onLoad(script_state)
     if panel then panel:dispose() end -- rewind: drop the old panel and its key
     if flow then flow:dispose() end   -- and stop the old flow's polling
     retire_game()                     -- and the old game: its late replies are ignored
+    if updates then updates:dispose() end -- and the old update check
     newer_save, warned_drop, warned_error = nil, nil, nil
     last_good = ""
     local sections = {}
@@ -407,7 +413,19 @@ function onLoad(script_state)
         toggle_ai = toggle_ai,
         retry = retry_ai,
     }))
+    updates = updates_mod.new({ state = sections.updates })
+    panel:add_section(updates_section.new({ checker = updates }))
     panel:render()
+    -- Automatic update check (skipped on dev builds and when opted out). The
+    -- one-line notice goes to the host only: print() reaches the host's chat
+    -- alone (audit UI-8). Nothing is downloaded or installed.
+    local checker = updates
+    if checker:on_load() then
+        checker:subscribe(function(c)
+            local line = c:take_announcement()
+            if line then print(line) end
+        end)
+    end
     -- Connector mode: find the Connector again (it may have moved to another port).
     flow:refresh_on_load(panel)
     board:sync() -- map GUIDs from memos, spawn what is missing, project the state
@@ -432,6 +450,7 @@ function onSave()
         sections.board = registry:serialize()
         sections.agents = agents:serialize()
     end
+    if updates then sections.updates = updates:export_state() end -- plain, non-secret (#33)
     local text, why, report = persist.encode(sections,
         { encode = JSON.encode, is_secret = function(s) return panel:leaks_key(s) end, drop_order = { "agents" } })
     if text then report = why end -- success: (text, report); failure: (nil, reason, report)
