@@ -88,7 +88,7 @@ func run() int {
 	srv := connector.NewServer(connector.Options{
 		Version: version, Settings: settings, Keys: keys, KeyStoreNote: note,
 		Usage: connector.OpenUsage(*dir, nil), Log: logger, Redactor: red,
-		Autostart: connector.PlatformAutostart(exe),
+		Autostart: connector.PlatformAutostart(exe), DataDir: *dir,
 	})
 
 	listener, p, err := connector.ListenLoopback(ports)

@@ -2,6 +2,9 @@ package connector
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -345,5 +348,74 @@ func TestSummary(t *testing.T) {
 	var none *Rulebook
 	if name, sections, bytes := none.Summary(); name != "" || sections != 0 || bytes != 0 {
 		t.Fatalf("nil Summary = %q %d %d", name, sections, bytes)
+	}
+}
+
+// --- storage helpers ---
+
+func TestSaveLoadRulebookRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	src := []byte("# Bridge rules\nhow to shuffle the deck\n# Setup\nplace the bridge card\n")
+	rb := mustRulebook(t, string(src))
+	if err := SaveRulebook(dir, rb, src); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadRulebook(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil {
+		t.Fatal("rulebook not loaded back")
+	}
+	if got.Name != rb.Name || got.Bytes != rb.Bytes {
+		t.Fatalf("loaded name %q / %d bytes, want %q / %d", got.Name, got.Bytes, rb.Name, rb.Bytes)
+	}
+	if len(got.Sections) != len(rb.Sections) {
+		t.Fatalf("loaded %d sections, want %d", len(got.Sections), len(rb.Sections))
+	}
+	for i := range rb.Sections {
+		if got.Sections[i] != rb.Sections[i] {
+			t.Fatalf("section %d = %+v, want %+v", i+1, got.Sections[i], rb.Sections[i])
+		}
+	}
+	if runtime.GOOS != "windows" {
+		for _, name := range []string{RulebookFileName, RulebookNameFile} {
+			info, err := os.Stat(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != 0o600 {
+				t.Fatalf("%s mode %v, want 0600", name, info.Mode().Perm())
+			}
+		}
+	}
+}
+
+func TestLoadRulebookWithoutOne(t *testing.T) {
+	if rb, err := LoadRulebook(""); rb != nil || err != nil {
+		t.Fatalf("empty dir: rulebook %v, err %v", rb, err)
+	}
+	if rb, err := LoadRulebook(t.TempDir()); rb != nil || err != nil {
+		t.Fatalf("empty folder: rulebook %v, err %v", rb, err)
+	}
+}
+
+func TestDeleteRulebook(t *testing.T) {
+	dir := t.TempDir()
+	src := []byte("# A\nbody\n")
+	rb := mustRulebook(t, string(src))
+	if err := SaveRulebook(dir, rb, src); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteRulebook(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{RulebookFileName, RulebookNameFile} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s still there: %v", name, err)
+		}
+	}
+	if err := DeleteRulebook(dir); err != nil {
+		t.Fatalf("deleting an already-removed rulebook: %v", err)
 	}
 }

@@ -3,12 +3,15 @@ package connector
 // Rulebooks are user-provided, copyrighted text: the host picks a rulebook file on the
 // Connector's settings page, and TTS later asks for the few sections relevant to a game
 // decision. Rulebook text is never logged and never leaves this computer, except as the
-// bounded excerpts TTS asks for over the loopback listener. Everything here is pure: no
-// HTTP, no files, no settings.
+// bounded excerpts TTS asks for over the loopback listener. Parsing and search are pure
+// (no HTTP, no files, no settings); the storage helpers at the bottom are the only part
+// that touches the disk.
 
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -367,4 +370,57 @@ func clipBytes(s string, n int) string {
 		i += size
 	}
 	return s[:i]
+}
+
+// --- storage in the Connector's data folder ---
+
+// File names of the saved rulebook inside the data folder.
+const (
+	RulebookFileName = "rulebook.txt"
+	RulebookNameFile = "rulebook-name.txt"
+)
+
+// LoadRulebook reads the rulebook stored in dir. An empty dir or a missing rulebook
+// file means "no rulebook": it returns (nil, nil). The display name comes from the
+// name file; a missing, empty or unreadable name file falls back to "rulebook".
+func LoadRulebook(dir string) (*Rulebook, error) {
+	if dir == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(filepath.Join(dir, RulebookFileName))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	name := "rulebook"
+	if b, err := os.ReadFile(filepath.Join(dir, RulebookNameFile)); err == nil {
+		if n := strings.TrimSpace(string(b)); n != "" {
+			name = n
+		}
+	}
+	return ParseRulebook(name, data)
+}
+
+// SaveRulebook stores the original bytes and the display name in dir as private files.
+func SaveRulebook(dir string, rb *Rulebook, data []byte) error {
+	if err := writeFilePrivate(filepath.Join(dir, RulebookFileName), data); err != nil {
+		return err
+	}
+	return writeFilePrivate(filepath.Join(dir, RulebookNameFile), []byte(rb.Name))
+}
+
+// DeleteRulebook removes both files; a missing file is not an error. An empty dir has
+// nothing to remove (it would name a file in the working directory otherwise).
+func DeleteRulebook(dir string) error {
+	if dir == "" {
+		return nil
+	}
+	for _, name := range []string{RulebookFileName, RulebookNameFile} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
