@@ -152,6 +152,13 @@ function Queue:set_provider(seat, provider)
     self:pump()
 end
 
+--- Change a seat's decision timeout (seconds per attempt). Applies from the
+-- next attempt; the one in flight keeps its timer. Returns true or (false, reason).
+function Queue:set_timeout(seat, seconds)
+    local s = assert(self.sessions[seat], "unknown seat")
+    return s:set_timeout(seconds)
+end
+
 -- Enqueue -----------------------------------------------------------------
 
 --- Queue a decision. spec: seat (string, registered), kind (string, default

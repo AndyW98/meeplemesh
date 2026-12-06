@@ -104,6 +104,19 @@ describe("fault injection: agent queue with the tic-tac-toe adapter (mocked)", f
         assert.equal("paused", q:seat_status("Red"))
     end)
 
+    it("set_timeout changes a seat's decision timer and rejects nonsense", function()
+        setup({ script = { "silent", "good" } })
+        assert.is_false((q:set_timeout("Red", 0)))
+        assert.is_false((q:set_timeout("Red", 4000)))
+        assert.is_false((q:set_timeout("Red", 0 / 0)))
+        assert.is_true(q:set_timeout("Red", 5))
+        x_plays(5)
+        enqueue_pending()
+        env.wait:advance(5)
+        assert.equal(1, #events_of("timeout"))
+        assert.equal(1, #events_of("applied"))
+    end)
+
     it("a failing rulebook lookup gives no excerpts and the game goes on", function()
         local rules_mod = require("sdk.connector.rules")
         local down = { send = function(_, cb) cb({ error = "connection refused", status = 0 }); return { cancel = function() end } end }

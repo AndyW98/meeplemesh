@@ -148,6 +148,9 @@ local function sync_providers()
                     timeout_s = cfg.timeout_s })
             end
             provider_sig[seat] = provider and sig or nil
+            -- The decision timer follows the host's timeout too: a fixed 60 s
+            -- would cut off a slow model the host gave more time.
+            if provider and type(cfg.timeout_s) == "number" then agents:set_timeout(seat, cfg.timeout_s) end
             agents:set_provider(seat, provider)
         end
     end

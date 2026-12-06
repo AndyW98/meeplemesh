@@ -91,6 +91,16 @@ function Session:set_provider(provider)
     self.provider = provider
 end
 
+--- Change the decision timeout (seconds per attempt, (0, 3600]), e.g. when
+-- the host changes the model timeout. Returns true or (false, reason).
+function Session:set_timeout(seconds)
+    if type(seconds) ~= "number" or seconds ~= seconds or seconds <= 0 or seconds > MAX_TIMEOUT_S then
+        return false, "timeout_s must be in (0, 3600]"
+    end
+    self.timeout_s = seconds
+    return true
+end
+
 --- Remember a short summary of this seat's own action (bounded).
 function Session:remember(text)
     if self.memory_size == 0 then return end

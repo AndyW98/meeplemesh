@@ -128,6 +128,28 @@ describe("fault injection: tic-tac-toe through mod/global.lua (mocked)", functio
             fh.play_out(s)
         end)
 
+        it("the host's longer timeout is honoured: a slow model is not cut off at 60 s", function()
+            s = fh.boot({ timeout = 120, script = { { kind = "good", delay = 90 } } })
+            open_centre()
+            local before = fh.canon()
+            for _ = 1, 8 do s.advance(10) end
+            assert.same(before, fh.canon())
+            s.advance(10)                    -- 90 s: the answer arrives
+            assert.equal(1, s.model.requests)
+            assert.equal(1, fh.count(fh.board(s), "O"))
+            assert.is_false(retry_shown())
+            fh.play_out(s)
+        end)
+
+        it("the host's shorter timeout is honoured too", function()
+            s = fh.boot({ timeout = 20, script = { "silent", "good" } })
+            open_centre()
+            s.advance(20)
+            assert.equal(2, s.model.requests)
+            assert.equal(1, fh.count(fh.board(s), "O"))
+            fh.play_out(s)
+        end)
+
         it("a late reply after the host made the move another way is ignored", function()
             s = fh.boot({ script = { "hold" } })
             open_centre()
