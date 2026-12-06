@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.0](https://github.com/AndyW98/meeplemesh/compare/v1.1.0...v1.2.0) (2026-12-06)
+
+### Features
+
+* iteration 3 - tic-tac-toe adapter, failure handling, in-game test plan ([#54](https://github.com/AndyW98/meeplemesh/issues/54)) ([c4812f7](https://github.com/AndyW98/meeplemesh/commit/c4812f71a8d1b437a13fba791feb15c88c04e025)), closes [#50](https://github.com/AndyW98/meeplemesh/issues/50) [#10](https://github.com/AndyW98/meeplemesh/issues/10)
+
 ## [1.1.0](https://github.com/AndyW98/meeplemesh/compare/v1.0.0...v1.1.0) (2026-12-06)
 
 ### Features
