@@ -5,7 +5,16 @@
 
 | Symptom | Likely cause | Status |
 |---|---|---|
-| Seat never answers | Provider endpoint unreachable or key missing | planned |
+| Panel says "...AI move needs you: the model service refused the API key" | The key is wrong, expired or missing. Fix it (in the Connector, or your model service), then press **Retry AI move**. | implemented, mocked tests only (not yet checked in TTS) |
+| Panel says "...the model service rejected the request" | The address or model name is wrong. Check them in the MeepleMesh panel, then press **Retry AI move**. | implemented, mocked tests only (not yet checked in TTS) |
+| Panel says "...the model service is not answering" | Your model server or the MeepleMesh Connector is not running, or the network is down. Start it, then press **Retry AI move**. The game is unchanged. | implemented, mocked tests only (not yet checked in TTS) |
+| Panel says "...the model did not answer in time" | The model is slow. Press **Retry AI move**, or set a longer timeout in the panel. | implemented, mocked tests only (not yet checked in TTS) |
+| Panel says "...the model kept choosing moves that are not allowed" | The model could not give a legal move three times. Press **Retry AI move**, or make the move on the board yourself (accept it under **Disputed moves**), or make the seat Human. | implemented, mocked tests only (not yet checked in TTS) |
+| Panel says "...something went wrong while asking the model" | An internal error. Press **Retry AI move**, or make the move yourself. If it keeps happening, report it (without keys). | implemented, mocked tests only (not yet checked in TTS) |
+| Chat says "That move was put back" | The piece was dropped off the grid or back where it was. Drop it on an empty cell when it is your turn. | implemented, mocked tests only (not yet checked in TTS) |
+| Chat says "A move by ... was not allowed by the rules" | Someone moved against the rules. The host chooses **Accept** or **Revert** under **Disputed moves**; the AI waits meanwhile. | implemented, mocked tests only (not yet checked in TTS) |
+| Chat says "The saved game could not be loaded" | The saved game was damaged or from another game. A new game started. | implemented, mocked tests only (not yet checked in TTS) |
+| Seat never answers | Provider endpoint unreachable or key missing; see the "needs you" entries above | planned |
 | Script fails to load | Bundle too large or wrong version for the save | planned |
 | Chat says "This save was made by a newer MeepleMesh version" | The save came from a newer MeepleMesh. Your settings are kept safe but not used. Update MeepleMesh to use them. | implemented, mocked tests only (not yet checked in TTS) |
 | Chat says "The saved MeepleMesh settings could not be read" | The saved settings were damaged. MeepleMesh started with default settings. Set them up again and save. | implemented, mocked tests only (not yet checked in TTS) |

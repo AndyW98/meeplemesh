@@ -14,7 +14,7 @@ are **mocked** (TTS API stubs, fake editor server). See
 
 ```sh
 scripts/install-tools.sh   # once: lua5.2, busted, luacheck, luacov(-html); --check only reports
-make check                 # forbidden files + lint + tests + build
+make check                 # forbidden files + lint + tests + harness + build
 make coverage              # HTML coverage report
 make build VERSION=1.2.3 CHANNEL=stable
 make deploy                # push into the LOCAL dev save loaded in TTS
@@ -25,9 +25,10 @@ make deploy                # push into the LOCAL dev save loaded in TTS
 | `make build` | Bundles `mod/*.lua` and their modules, stamps version/channel, reports size | `build/mod/global.lua`, `build/mod/manifest.json` |
 | `make lint` | luacheck with TTS globals (undefined globals fail), `bash -n` on scripts | console |
 | `make test` | busted specs on Lua 5.2 + Python tooling tests | `build/reports/tests/lua-junit.xml`, `build/reports/tests/tools-junit.xml` |
+| `make harness` | Headless tic-tac-toe AI vs AI games through `mod/global.lua` (mocked TTS, scripted seeded model), run twice for determinism ([adapters](adapters.md#tests)) | console |
 | `make coverage` | busted with LuaCov, HTML reporter | `build/reports/coverage/index.html` |
 | `make forbidden` | Fails if saves, keys, caches, build output or PDFs are tracked | console |
-| `make check` | `forbidden`, `lint`, `test`, `build` | all of the above |
+| `make check` | `forbidden`, `lint`, `test`, `harness`, `build` | all of the above |
 | `make deploy` / `make deploy-dry-run` | Editor-API deploy to a local dev save | console |
 | `make release VERSION=x.y.z` | Release assets (calls `scripts/build-release.sh`) | `dist/` |
 | `make tools-check` | Reports which tools are installed | console |

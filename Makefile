@@ -21,7 +21,7 @@ COVERAGE_DIR := $(REPORTS)/coverage
 export PYTHONDONTWRITEBYTECODE := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help build lint test test-lua test-tools test-connector connector connector-release coverage check forbidden deploy deploy-dry-run release tools-check clean
+.PHONY: help build lint test test-lua test-tools test-connector harness live-harness connector connector-release coverage check forbidden deploy deploy-dry-run release tools-check clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-15s %s\n", $$1, $$2}'
@@ -53,6 +53,13 @@ test-connector: ## Connector (Go): gofmt, vet for every OS, unit tests (mock ups
 	  sed 's/^/go test (Connector, mock upstreams): /' ../$(TEST_REPORTS)/connector-go-test.txt; exit $$status
 	$(PYTHON) -m unittest connector/scripts/test_notices.py connector/scripts/test_package.py
 
+harness: ## Headless tic-tac-toe AI vs AI games (mocked TTS, scripted seeded model), run twice for determinism
+	$(LUA) tests/harness/run_tictactoe.lua --seed 1 --games 10 --mistakes 15 --save-load-at 4
+
+live-harness: ## OWNER ONLY, not in check: games vs a real endpoint (ENDPOINT= MODEL= TYPE=local|connector|cloud [KEY_ENV=NAME GAMES=N])
+	$(LUA) tests/harness/run_live_tictactoe.lua --endpoint "$(ENDPOINT)" --model "$(MODEL)" --endpoint-type "$(TYPE)" \
+	  $(if $(KEY_ENV),--key-env "$(KEY_ENV)") $(if $(GAMES),--games "$(GAMES)") $(if $(MODEL_VERSION),--model-version "$(MODEL_VERSION)")
+
 connector: ## Build the Connector for this computer -> build/connector/meeplemesh-connector
 	cd connector && CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o ../build/connector/ ./cmd/meeplemesh-connector
 
@@ -69,7 +76,7 @@ coverage: ## LuaCov HTML report -> build/reports/coverage/index.html
 forbidden: ## Fail if saves, keys, caches or rulebooks are tracked
 	scripts/check-forbidden-files.sh
 
-check: forbidden lint test build ## Everything CI needs: forbidden files, lint, tests, build
+check: forbidden lint test harness build ## Everything CI needs: forbidden files, lint, tests, harness, build
 
 deploy: build ## Push build/mod/global.lua into the loaded LOCAL dev save (loopback editor API)
 	$(PYTHON) tools/deploy/tts_deploy.py --bundle $(BUILD_DIR)/global.lua --ui $(BUILD_DIR)/global.xml

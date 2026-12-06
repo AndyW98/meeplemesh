@@ -134,6 +134,19 @@ class BundleRunsTest(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn("3.1.4", result.stdout)
 
+    def test_bundle_includes_the_tictactoe_adapter(self):
+        """Issue #10: the Global bundle (and so the release ZIP) carries the reference adapter."""
+        with TempDir() as out:
+            manifest = build_repo(out)
+            modules = [m for t in manifest["targets"] for m in t["modules"]]
+            for name in ("adapters.tictactoe.adapter", "adapters.tictactoe.board", "adapters.tictactoe.rules",
+                         "adapters.tictactoe.tts_board", "adapters.tictactoe.panel_section"):
+                self.assertIn(name, modules)
+            with open(os.path.join(out, "global.lua"), encoding="utf-8") as fh:
+                text = fh.read()
+            # Built-in TTS objects only: no Workshop/Steam asset URLs anywhere in the bundle.
+            self.assertNotIn("steamusercontent", text)
+
 
 class UiXmlTest(unittest.TestCase):
     """mod/<target>.xml is copied next to the bundle and listed in the manifest."""
