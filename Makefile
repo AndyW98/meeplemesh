@@ -21,7 +21,7 @@ COVERAGE_DIR := $(REPORTS)/coverage
 export PYTHONDONTWRITEBYTECODE := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help build lint test test-lua test-tools test-connector harness connector connector-release coverage check forbidden deploy deploy-dry-run release tools-check clean
+.PHONY: help build lint test test-lua test-tools test-connector harness live-harness connector connector-release coverage check forbidden deploy deploy-dry-run release tools-check clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-15s %s\n", $$1, $$2}'
@@ -55,6 +55,10 @@ test-connector: ## Connector (Go): gofmt, vet for every OS, unit tests (mock ups
 
 harness: ## Headless tic-tac-toe AI vs AI games (mocked TTS, scripted seeded model), run twice for determinism
 	$(LUA) tests/harness/run_tictactoe.lua --seed 1 --games 10 --mistakes 15 --save-load-at 4
+
+live-harness: ## OWNER ONLY, not in check: games vs a real endpoint (ENDPOINT= MODEL= TYPE=local|connector|cloud [KEY_ENV=NAME GAMES=N])
+	$(LUA) tests/harness/run_live_tictactoe.lua --endpoint "$(ENDPOINT)" --model "$(MODEL)" --endpoint-type "$(TYPE)" \
+	  $(if $(KEY_ENV),--key-env "$(KEY_ENV)") $(if $(GAMES),--games "$(GAMES)") $(if $(MODEL_VERSION),--model-version "$(MODEL_VERSION)")
 
 connector: ## Build the Connector for this computer -> build/connector/meeplemesh-connector
 	cd connector && CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o ../build/connector/ ./cmd/meeplemesh-connector
