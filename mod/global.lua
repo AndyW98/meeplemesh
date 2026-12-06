@@ -15,12 +15,9 @@ local ALLOW_IN_TTS_KEY_ENTRY = false
 
 -- ===========================================================================
 -- WIRING POINT (#3 + #4): connection test provider.
--- Set this to require("sdk.providers").test_connection once issue #3 is
--- merged. Contract: test_connection(config, callback) calls callback(result)
--- exactly once, result = { ok, latency_ms, model, error = { class, message } }.
--- Until then the panel's "Test connection" button reports that the test is
--- not available in this build.
-local test_connection = nil
+-- Contract: test_connection(config, callback) calls callback(result) exactly
+-- once, result = { ok, latency_ms, model, error = { class, message } }.
+local test_connection = require("sdk.providers").test_connection
 -- ===========================================================================
 
 local panel = nil

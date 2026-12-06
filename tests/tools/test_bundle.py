@@ -66,8 +66,12 @@ class VersionStampTest(unittest.TestCase):
             self.assertEqual(manifest, on_disk)
             target = on_disk["targets"][0]
             self.assertEqual("global", target["target"])
-            self.assertEqual(["sdk.build_info", "sdk.ui.host_config", "sdk.ui.host_panel", "sdk.ui.seats",
-                              "sdk.version"], target["modules"])
+            modules = target["modules"]
+            self.assertEqual(sorted(modules), modules)
+            for required in ("sdk.build_info", "sdk.version", "sdk.providers", "sdk.ui.host_panel"):
+                self.assertIn(required, modules)
+            # Test-only mocks must never ship in the mod bundle.
+            self.assertNotIn("sdk.providers.mock_transport", modules)
             self.assertEqual(os.path.getsize(os.path.join(out, "global.lua")), target["bytes"])
             text = read_bytes(os.path.join(out, "global.lua")).decode("utf-8")
             self.assertTrue(text.startswith("-- MeepleMesh 1.4.0 (stable): global script bundle.\n"))

@@ -88,12 +88,22 @@ describe("mod/global.lua host panel wiring", function()
         assert.equal("good-model", ui.attributes.mm_model.text)
     end)
 
-    it("reports that the connection test is not wired yet", function()
+    it("runs the connection test through sdk.providers (mocked WebRequest)", function()
         load_global()
         onLoad("")
         mmUiEndEdit(host, "m", "mm_model")
         mmUiClick(host, "-1", "mm_test")
-        assert.equal("Connection test is not available in this build", ui.values.mm_test_status)
+        assert.equal("Testing connection...", ui.values.mm_test_status)
+        assert.equal(1, #env.requests)
+        local request = env.requests[1]
+        assert.equal("POST", request.method)
+        assert.truthy(request.url:find("/chat/completions", 1, true))
+        assert.is_nil(request.headers and request.headers.Authorization)
+        env:respond(1, {
+            response_code = 200,
+            text = '{"model":"m","choices":[{"message":{"role":"assistant","content":"ok"}}]}',
+        })
+        assert.truthy(tostring(ui.values.mm_test_status):find("^Connected to m"))
     end)
 
     it("persists non-secret settings through onSave/onLoad as small JSON", function()
