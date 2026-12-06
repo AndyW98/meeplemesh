@@ -1,7 +1,7 @@
 # Iteration 1 acceptance criteria (draft)
 
-Status: **draft for owner review**. Nothing here authorizes implementation. Once approved, each
-section replaces the generic acceptance criteria in its GitHub issue.
+Status: **owner-approved criteria, copied into GitHub issues #1–#5, #32, #33 and #34** (2026-12-06).
+The issues are the source of truth from here on. Nothing here authorizes implementation by itself.
 
 Conventions used below:
 
@@ -184,9 +184,8 @@ The existing criteria are already specific. Suggested additions:
       in a real WebRequest call before claiming support. Otherwise document the fallback and keep
       Workshop checks off.
 
-## #34 (new) Publish documentation site and test reports to GitHub Pages
+## #34 Publish documentation site and test reports to GitHub Pages
 
-Title: `[I1] Publish documentation site and test reports to GitHub Pages`.
 Depends on #2 (reports) and #32 (CI). The docs site part can start earlier.
 
 - [ ] **MkDocs Material site:** pinned in `docs/requirements.txt`, with `mkdocs.yml` using
@@ -209,6 +208,6 @@ Depends on #2 (reports) and #32 (CI). The docs site part can start earlier.
       Release notes and versions come only from semantic-release output, never typed by hand.
 - [ ] **Content limits:** no secrets, saves, rulebook text, Workshop assets or proprietary images on
       the site.
-- [ ] **Owner setup:** the one-time setting (Settings → Pages → Source: GitHub Actions) is
+- [ ] **Owner setup:** the one-time setting (Settings → Pages → Source: GitHub Actions, already done) is
       documented in `docs/developer/ci-and-pages.md`, along with the local preview command.
 - [ ] **Evidence:** a successful Pages deploy run and the live URL recorded in the PR or checkpoint.
