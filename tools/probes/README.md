@@ -59,6 +59,7 @@ only exercised in a Linux container against local stand-ins (see
 | P07 | `p07_ui_privacy.lua` | ideally a second client; `scan_save.py` | UI-1..UI-9, UI-11, SEC-1..SEC-4 |
 | P08 | `p08_editor_bridge.lua` + `editor_bridge_probe.py` | nothing else listening on 39998 | EE-5, EE-6, EE-9 |
 | P09 | `p09_open_url.lua` (added by #37) | a web browser | URL-1..URL-4 (below) |
+| P10 | `p10_object_events.lua` (added by #7) | ideally a second client (EVT-18) | EVT-15, EVT-16, OBJ-5, OBJ-6, OBJ-11, OBJ-13, EVT-18 (below) |
 | M1 | manual | - | TTS version and branch for every result |
 | M2 | manual | a terminal | EE-3 (bind address of 39999 and 39998) |
 | M3 | manual | beta branch | BETA-1, BETA-2 |
@@ -111,6 +112,22 @@ only exercised in a Linux container against local stand-ins (see
   on this); **URL-4** (optional) a Tablet shows the page; downloads from it
   are not expected to reach the computer. Until P09 shows a supported way, the
   setup guide has **no** "Open download page" button.
+- **P10** (#7): object events, GUID stability, lock semantics and smooth-move
+  timing. The probe moves its block by script, then asks the player to move
+  it. Record from the `[MM-PROBE P10]` lines: **EVT-15** whether pick-up,
+  drop, rotate, spawn or player-action lines carry `phase=script` while the
+  script moves the block (no such line means the events do not fire for
+  scripted moves); **EVT-16** the exact `player=` `type:value` printed on each
+  script-caused line; **OBJ-13** the `isSmoothMoving was true for about N s`
+  lines for `setPositionSmooth` and `setRotationSmooth` (polled every 0.1 s,
+  so the times are approximate; record a "poll limit" line if one appears);
+  **OBJ-11** whether the block can still be picked up after the
+  `LOCK ON setLock(true)` line, and whether any event line follows;
+  **OBJ-5** the `same GUID after load: yes/no` line after a manual save and
+  reload, and again after a rewind from the top bar; **OBJ-6** the GUID on
+  the `onObjectSpawn` line after Ctrl+C / Ctrl+V, compared with the probe
+  block's GUID; **EVT-18** (optional, second client) whether the second
+  client prints the same `#numbered` event lines or none.
 - **M2**: with TTS running and a save loaded, list listening sockets:
   Windows `netstat -ano | findstr ":3999"`, Linux `ss -ltnp | grep 3999`,
   macOS `lsof -nP -iTCP -sTCP:LISTEN | grep 3999`. Record whether 39999 is
@@ -147,6 +164,7 @@ other personal data.
 | P07 | - | - | stable | - | not yet run | unverified |
 | P08 | - | - | stable | - | not yet run | unverified |
 | P09 | - | - | stable | - | not yet run | unverified |
+| P10 | - | - | stable | - | not yet run | unverified |
 | M1 | - | - | stable | - | not yet run | unverified |
 | M2 | - | - | stable | - | not yet run | unverified |
 | M3 | - | - | beta | - | not yet run | unverified |

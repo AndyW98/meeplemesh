@@ -6,6 +6,9 @@
 Checks:
   * dist/ holds exactly meeplemesh-<v>.zip, meeplemesh-<v>-INSTALL.md, SHA256SUMS.txt
     and, optionally, the MeepleMesh Connector assets (issue #37, EXTRA_DIST_PATTERNS)
+  * every Connector archive holds exactly the program and THIRD_PARTY_NOTICES.txt, and the notices
+    list the Go toolchain version and every module linked into that program (`go version -m`);
+    third-party licences require the notices to ship with the binaries (issue #45)
   * SHA256SUMS.txt matches the files and lists every file in dist/
   * the ZIP holds only meeplemesh-<v>/{manifest.json,INSTALL.md} and the scripts listed in its own
     manifest, every entry hashes to the manifest, and no name looks like a save, key, credential,
@@ -18,21 +21,26 @@ import fnmatch
 import hashlib
 import json
 import os
+import importlib.util
 import re
+import subprocess
 import sys
+import tarfile
+import tempfile
 import zipfile
 
 # MeepleMesh Connector assets (#37, connector/scripts/release.sh) that may sit next to the ZIP.
 # When any is present, all six platforms must be present.
 EXTRA_DIST_PATTERNS = [
-    "meeplemesh-connector-*-windows-x64.exe",
-    "meeplemesh-connector-*-windows-arm64.exe",
+    "meeplemesh-connector-*-windows-x64.zip",
+    "meeplemesh-connector-*-windows-arm64.zip",
     "meeplemesh-connector-*-macos-x64.zip",
     "meeplemesh-connector-*-macos-arm64.zip",
     "meeplemesh-connector-*-linux-x64.tar.gz",
     "meeplemesh-connector-*-linux-arm64.tar.gz",
 ]
 CONNECTOR_PREFIX = "meeplemesh-connector-"
+NOTICES_NAME = "THIRD_PARTY_NOTICES.txt"
 
 ALLOWED_EXT = (".lua", ".xml", ".json", ".md")
 FORBIDDEN_RE = re.compile(
@@ -49,6 +57,81 @@ def sha256(data):
 def read_file(path):
     with open(path, "rb") as fh:
         return fh.read()
+
+
+def _notices_module():
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(here, "..", "..", "connector", "scripts", "notices.py")
+    spec = importlib.util.spec_from_file_location("connector_notices", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def linked_modules(binary):
+    """(Go version, {(module, version)}) linked into the binary, from `go version -m`.
+
+    Replaceable in tests (fake binaries are not real executables).
+    """
+    notices = _notices_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "binary")
+        with open(path, "wb") as fh:
+            fh.write(binary)
+        goversion, modules = notices.parse_build_info(notices.go_build_info(path))
+    return goversion, set(modules)
+
+
+def archive_members(path):
+    """{member name: bytes} of a Connector .zip or .tar.gz."""
+    if path.endswith(".zip"):
+        with zipfile.ZipFile(path) as zf:
+            return {i.filename: zf.read(i) for i in zf.infolist() if not i.is_dir()}
+    out = {}
+    with tarfile.open(path, "r:gz") as tf:
+        for m in tf.getmembers():
+            if m.isfile():
+                out[m.name] = tf.extractfile(m).read()
+    return out
+
+
+def verify_connector_archive(path):
+    """Errors for one Connector archive: layout, notices present, every linked module listed."""
+    name = os.path.basename(path)
+    errors = []
+    try:
+        members = archive_members(path)
+    except (OSError, zipfile.BadZipFile, tarfile.TarError, EOFError) as exc:
+        return ["%s: unreadable archive: %s" % (name, exc)]
+    exe = "meeplemesh-connector.exe" if "-windows-" in name else "meeplemesh-connector"
+    for member in sorted(set(members) - {exe, NOTICES_NAME}):
+        errors.append("%s: unexpected member %s" % (name, member))
+    if exe not in members:
+        errors.append("%s: missing %s" % (name, exe))
+    if NOTICES_NAME not in members:
+        errors.append("%s: missing %s (third-party licence notices)" % (name, NOTICES_NAME))
+    if errors:
+        return errors
+    notices = _notices_module()
+    try:
+        text = members[NOTICES_NAME].decode("utf-8")
+    except UnicodeDecodeError:
+        return ["%s: %s is not UTF-8" % (name, NOTICES_NAME)]
+    listed_go, listed = notices.parse_notices(text)
+    try:
+        go_version, linked = linked_modules(members[exe])
+    except Exception as exc:  # noqa: BLE001 - any failure here must fail the release
+        return ["%s: cannot determine the modules linked into %s: %s" % (name, exe, exc)]
+    if listed_go != go_version:
+        errors.append("%s: notices name toolchain %s but the binary was built with %s" % (name, listed_go, go_version))
+    for module, mod_version in sorted(linked - listed):
+        errors.append("%s: linked module %s %s is missing from %s" % (name, module, mod_version, NOTICES_NAME))
+    for module, mod_version in sorted(listed - linked):
+        errors.append("%s: %s lists %s %s, which is not linked into the binary" % (name, NOTICES_NAME, module, mod_version))
+    for module, mod_version in sorted(linked & listed):
+        if not re.search(r"^=+\n%s %s \([^)]+\)\n=+\n\s*\S" % (re.escape(module), re.escape(mod_version)), text, re.M):
+            errors.append("%s: no licence text for %s %s in %s" % (name, module, mod_version, NOTICES_NAME))
+    return errors
 
 
 def verify(dist, version=None):
@@ -97,6 +180,9 @@ def verify(dist, version=None):
     for n in names:
         if n != "SHA256SUMS.txt" and n not in listed:
             errors.append("SHA256SUMS.txt does not list %s" % n)
+
+    for n in connector:
+        errors.extend(verify_connector_archive(os.path.join(dist, n)))
 
     prefix = "meeplemesh-%s/" % ver
     with zipfile.ZipFile(os.path.join(dist, zip_name)) as zf:

@@ -92,8 +92,8 @@ describe("mod/global.lua Connector flow wiring", function()
         mmUiClick(host, "-1", "mm_flow_done")
         local state = onSave()
         local data = JSON.decode(state)
-        assert.is_true(data.connector.seen)
-        assert.equal("connector", data.host_config.mode)
+        assert.is_true(data.sections.connector.seen)
+        assert.equal("connector", data.sections.host_config.mode)
         assert.is_nil(state:lower():find("api_key", 1, true))
 
         -- reload: Connector mode probes once quietly; the guide does not reopen

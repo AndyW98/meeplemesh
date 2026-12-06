@@ -3,8 +3,10 @@ package connector
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -19,6 +21,12 @@ var notices = map[string]string{
 	"forgot":         "The key was deleted from this computer.",
 	"bad_token":      "This page is out of date (the Connector was restarted). Reload the page and try again.",
 	"autostart_fail": "Settings saved, but \"start with my computer\" could not be changed on this system.",
+	"rules_saved":    "Rulebook saved. TTS can now look up rules from it.",
+	"rules_forgot":   "Rulebook removed.",
+	"e_rules_size":   "That file is too large (the limit is 2 MiB of text).",
+	"e_rules_text":   "That file is not plain text. Save the rules as a .txt or .md file first (PDFs need converting).",
+	"e_rules_empty":  "That file has no text.",
+	"e_rules_store":  "The rulebook could not be saved on this computer.",
 }
 
 var pageTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
@@ -36,7 +44,8 @@ table{border-collapse:collapse;width:100%} td,th{text-align:left;padding:.3rem;b
 textarea{width:100%;height:12rem;font-family:monospace;font-size:.8rem}
 </style></head><body>
 <h1>MeepleMesh Connector</h1>
-<p class="hint">Version {{.Status.Version}} &middot; running on this computer at {{.Status.SettingsURL}}</p>
+<p class="hint">Version {{.Status.Version}} &middot; running on this computer at {{.Status.SettingsURL}}
+&middot; Third-party licence notices: <code>THIRD_PARTY_NOTICES.txt</code>, next to this program in the download you installed it from</p>
 {{if .Notice}}<div class="box {{if .NoticeBad}}err{{end}}" role="status">{{.Notice}}</div>{{end}}
 
 <div class="box">
@@ -89,6 +98,24 @@ The Connector counts requests and the tokens the provider reports; it cannot see
 <button type="submit">Save</button>
 </form>
 
+<h2>Rulebook</h2>
+<div class="box">
+<p class="hint">Add a text copy of your game's rules (a .txt or .md file, up to 2 MiB) so Tabletop Simulator
+can look up rules while you play. The rulebook stays on this computer and is never sent to MeepleMesh's
+developers; Tabletop Simulator only receives the few short sections it asks for.</p>
+{{if .RulebookLoaded}}<p>Loaded: {{.RulebookName}} &mdash; {{.RulebookSections}} sections.</p>{{else}}<p>No rulebook loaded.</p>{{end}}
+<form method="post" action="/settings/rules" enctype="multipart/form-data">
+<input type="hidden" name="token" value="{{$.Token}}">
+<label for="rulebook_file">Rulebook file</label>
+<input type="file" id="rulebook_file" name="rulebook" accept=".txt,.md,text/plain,text/markdown">
+<button type="submit">Upload rulebook</button>
+</form>
+{{if .RulebookLoaded}}<form method="post" action="/settings/rules/forget">
+<input type="hidden" name="token" value="{{$.Token}}">
+<button type="submit">Remove rulebook</button>
+</form>{{end}}
+</div>
+
 <h2>Next step</h2>
 <p>Go back to Tabletop Simulator. The MeepleMesh setup guide finds the Connector by itself within a few seconds.</p>
 
@@ -110,16 +137,20 @@ document.getElementById("diag").addEventListener("click", async function () {
 `))
 
 type pageData struct {
-	Token, Nonce, Notice  string
-	NoticeBad             bool
-	Status                Status
-	Settings              Settings
-	Catalog               []ProviderDef
-	Providers             []ProviderStatus
-	KeyStoreNote, KeyFile string
-	KeyStoreName          string
-	CustomURL             string
-	DefaultModel          string
+	Token, Nonce, Notice string
+	NoticeBad            bool
+	Status               Status
+	Settings             Settings
+	Catalog              []ProviderDef
+	Providers            []ProviderStatus
+	KeyStoreNote         string
+	KeyFile              string
+	KeyStoreName         string
+	CustomURL            string
+	DefaultModel         string
+	RulebookLoaded       bool
+	RulebookName         string
+	RulebookSections     int
 }
 
 func keyStoreName() string {
@@ -138,6 +169,8 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 	_, _ = rand.Read(nonce)
 	set := s.settings.Get()
 	st := s.StatusSnapshot()
+	rb := s.currentRulebook()
+	rbName, rbSections, _ := rb.Summary()
 	code := r.URL.Query().Get("n")
 	d := pageData{
 		Token: s.csrf, Nonce: base64.StdEncoding.EncodeToString(nonce), Notice: notices[code],
@@ -145,6 +178,7 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 		Status:    st, Settings: set, Catalog: Catalog, Providers: st.Providers,
 		KeyStoreNote: s.opts.KeyStoreNote, KeyStoreName: keyStoreName(),
 		CustomURL: set.Providers["custom"].BaseURL, DefaultModel: set.Providers[set.DefaultProvider].DefaultModel,
+		RulebookLoaded: rb != nil, RulebookName: rbName, RulebookSections: rbSections,
 	}
 	if s.keys.Kind() == "file" {
 		if fs, ok := s.keys.(*fileStore); ok {
@@ -287,6 +321,81 @@ func (s *Server) handleForget(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	s.log.Printf("settings: key deleted for %s", id)
 	redirect(w, r, "forgot")
+}
+
+// handleRulesUpload stores a rulebook file the host picked. The body is bounded, the
+// form is parsed before the CSRF check (the token rides inside the multipart form), and
+// nothing user-supplied is ever logged or reflected: failures use fixed notice codes.
+func (s *Server) handleRulesUpload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, MaxRulebookBytes+(64<<10))
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		redirect(w, r, "e_rules_size")
+		return
+	}
+	if !s.checkCSRF(r) {
+		s.log.Printf("rulebook upload refused: bad token")
+		redirect(w, r, "bad_token")
+		return
+	}
+	if s.opts.DataDir == "" {
+		redirect(w, r, "e_rules_store")
+		return
+	}
+	file, header, err := r.FormFile("rulebook")
+	if err != nil {
+		redirect(w, r, "e_rules_empty")
+		return
+	}
+	defer func() { _ = file.Close() }()
+	// One byte over the limit is enough to tell "too large" from "just fits"; the
+	// parse below rejects it. A stream error can only come from this read.
+	data, err := io.ReadAll(io.LimitReader(file, MaxRulebookBytes+1))
+	if err != nil {
+		redirect(w, r, "e_rules_size")
+		return
+	}
+	rb, err := ParseRulebook(header.Filename, data)
+	switch {
+	case errors.Is(err, ErrRulebookTooLarge):
+		redirect(w, r, "e_rules_size")
+		return
+	case errors.Is(err, ErrRulebookNotText):
+		redirect(w, r, "e_rules_text")
+		return
+	case errors.Is(err, ErrRulebookEmpty):
+		redirect(w, r, "e_rules_empty")
+		return
+	case err != nil:
+		redirect(w, r, "e_rules_size")
+		return
+	}
+	if err := SaveRulebook(s.opts.DataDir, rb, data); err != nil {
+		s.log.Printf("rulebook: could not be saved on this computer")
+		redirect(w, r, "e_rules_store")
+		return
+	}
+	s.mu.Lock()
+	s.rules = rb
+	s.mu.Unlock()
+	s.log.Printf("rulebook saved: %d sections, %d bytes", len(rb.Sections), rb.Bytes)
+	redirect(w, r, "rules_saved")
+}
+
+func (s *Server) handleRulesForget(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if !s.checkCSRF(r) {
+		redirect(w, r, "bad_token")
+		return
+	}
+	if err := DeleteRulebook(s.opts.DataDir); err != nil {
+		redirect(w, r, "e_rules_store")
+		return
+	}
+	s.mu.Lock()
+	s.rules = nil
+	s.mu.Unlock()
+	s.log.Printf("rulebook removed")
+	redirect(w, r, "rules_forgot")
 }
 
 // Diagnostics returns a redacted plain-text report for bug reports.

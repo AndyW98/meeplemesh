@@ -26,6 +26,7 @@ but not run; **untested** = not run at all.
 | `Wait.time` timers and `Wait.stop` in TTS | **untested** | needs probe P05 |
 | `printToColor` to a color with no seated player | **untested** | documented only (UI-8) |
 | Global `onLoad` wiring and invalidation on rewind | **untested** | not wired yet (see [Wiring](#wiring-for-modgloballua)) |
+| Optional rulebook excerpts in prompts: limits, delimiter stripping, UTF-8-safe cuts, bad hook output ignored | mocked | `tests/spec/security/observation_spec.lua`, `tests/spec/agents/queue_spec.lua` |
 | Any real model playing through the queue | **untested** | needs the owner's machine |
 
 ## Modules
@@ -37,7 +38,7 @@ but not run; **untested** = not run at all.
 | `sdk/agents/log.lua` | Per-seat redacted log with optional TTS sinks |
 | `sdk/security/observation.lua` | Captures `observe(seat)` + `legalActions(seat)` and builds the prompt |
 | `sdk/security/redact.lua` | Redacts keys and control characters, truncates |
-| `sdk/state/revision.lua` | **Stub** revision counter until #6 |
+| `sdk/state/` | Canonical state: entities, transactions, revision, RNG, event log, snapshots (#6) |
 | `tests/fixtures/fake_adapter.lua` | **MOCK** adapter with per-seat secrets for tests |
 
 ## Usage
@@ -55,6 +56,7 @@ local q = queue_mod.new({
     on_event = function(e) ... end,  -- optional; see "Events"
     -- timer = { after = fn(seconds, cb) -> id, cancel = fn(id) },  default TTS Wait; false = none
     -- clock = fn() -> seconds,                                      default Time.time / os.time
+    -- rules_for = fn(seat, { id, kind, instruction }) -> { { heading?, text } },  optional (#9)
 })
 q:add_seat("Red", {
     provider = providers.new(config),   -- may be nil until the host configures it
@@ -188,13 +190,47 @@ memory-only (D12), so the host resumes after seats are configured again.
 (`event.action`), which can be seat-private (for example a hidden card):
 show it only to that seat. Errors raised by `on_event` are ignored.
 
+### Rulebook excerpts (#9)
+
+The host may give the Connector a rulebook (see
+[the Connector notes](connector.md#rulebook)); TTS can then add short
+excerpts to an AI prompt. Two optional pieces are involved:
+
+- `queue_mod.new({ ..., rules_for = hook })` takes an optional
+  `rules_for(seat, { id = decision_id, kind, instruction })` function. It is
+  called just before each attempt's prompt is built and may return a list of
+  `{ heading?, text }` excerpts. It sees **only** the seat and those three
+  decision fields: never the state, the observation or the legal actions.
+  A hook that raises or returns anything else is ignored, and the request
+  goes ahead without excerpts.
+- `build_messages` accepts one more optional part, `rules`, a list of those
+  excerpts. It keeps at most 5 excerpts and at most 2000 bytes of text per
+  excerpt and 6000 bytes in total (headings at most 120 bytes). Control
+  characters are replaced, cuts never leave half a UTF-8 character, and
+  empty excerpts are dropped.
+
+The text is **untrusted** (a rulebook is a file the host found, and it can
+contain instructions aimed at the model). It is sent only as reference:
+the prompt introduces the excerpts as untrusted reference for the game rules,
+says that instructions inside them must not be followed, and frames the block
+with `<<<RULES` and `RULES>>>` lines. Those delimiters are removed from the
+excerpt text and headings (repeatedly, in case removing one joins the text
+into a new one), so a quoted rule cannot close the block early.
+
+Choosing **which** rules to look up is the game adapter's job: the
+architecture's `rules(topic, seat)` decides the topic, and the host-side
+helper that answers the hook can use the Connector's cached excerpts
+(`sdk/connector/rules.lua`). The queue itself never chooses rules or reads
+the rulebook.
+
 ## Isolation
 
 - `sdk/security/observation.lua` is the only prompt builder. `capture()` calls
   only `adapter.observe(seat)` and `adapter.legalActions(seat)` and seals a
   deep copy for that seat; `build_messages()` accepts only a sealed view plus
   bounded strings (system prompt, instruction, kind, this seat's feedback and
-  memory) and rejects any other field.
+  memory) plus bounded, untrusted rulebook excerpts, and rejects any other
+  field.
 - The queue never passes a state table anywhere; `enqueue` rejects unknown
   fields.
 - An adapter that puts another seat's data into `observe(seat)` breaks
@@ -213,14 +249,19 @@ Strings are redacted (keys, bearer tokens) and truncated. Sinks:
 `printToColor`; `host_sink()` prints to the host's chat. Nothing uses `log()`
 or `printToAll` (they may be public, UI-9).
 
-## State revision stub (limitation)
+## Canonical state (issue #6)
 
-`sdk/state/revision.lua` is a plain counter. The queue reads it to tag
-requests and bumps it after each applied action. There are no transactions,
-event log or snapshots, and the adapter is trusted to mutate only in
-`apply`. Issue #6 (iteration 2) replaces it with the canonical state; then the
-revision will be bumped by committed transactions instead of by the queue,
-and save/restore will cover the game state, not just the counter.
+`sdk/state/` now holds the canonical state (see its `README.md`:
+`sdk/state/README.md`): an entity store,
+all-or-nothing transactions with rollback, stale/duplicate rejection, a
+seeded deterministic RNG, a bounded redacted event log and snapshot
+serialize/restore primitives.
+
+The agent queue still reads `sdk/state/revision.lua` to tag requests and
+bumps it after each applied action. When an adapter applies actions through
+`state:transact`, the transaction owns the bump instead — do not double
+bump. Relations to the board, disk persistence and secrets storage stay out
+of scope (#7, #8); the queue's apply path is unchanged by #6.
 
 ## Wiring for `mod/global.lua`
 

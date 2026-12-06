@@ -3,8 +3,10 @@ package connector
 // MOCK: mock HTTPS upstreams, in-memory or temporary-file key stores (see helpers_test.go).
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/url"
@@ -528,5 +530,309 @@ func TestIsLoopback(t *testing.T) {
 		if IsLoopback(addr) != want {
 			t.Fatalf("%q", addr)
 		}
+	}
+}
+
+// --- rulebook endpoints ---
+
+// testRulebook is a small Markdown rulebook (its words must never reach the log).
+const testRulebook = "# Bridge rules\nHow to shuffle the deck.\n# Setup\nPlace the bridge card.\n"
+
+// rulesFixture is newFixture with the Server rebuilt around dir as its DataDir, so the
+// rulebook is stored on disk. The replacement server keeps the fixture's settings, keys,
+// log buffer and mock upstream.
+func rulesFixture(t *testing.T, dir string) *fixture {
+	t.Helper()
+	f := newFixture(t, nil, true)
+	red := NewRedactor()
+	srv := NewServer(Options{
+		Version: "1.2.3", Settings: f.settings, Keys: f.keys, Redactor: red,
+		Log:       NewLog(f.logBuf, red),
+		Usage:     OpenUsage("", func() time.Time { return *f.now }),
+		Autostart: f.auto,
+		Transport: f.up.Client().Transport,
+		Now:       func() time.Time { return *f.now },
+		DataDir:   dir,
+		upstreamOverride: map[string]string{
+			"openai":     f.up.URL + "/v1",
+			"openrouter": f.up.URL + "/v1",
+		},
+	})
+	srv.SetPort(testPort)
+	f.srv = srv
+	f.handler = srv.Handler()
+	return f
+}
+
+// postMultipart posts the settings form with an optional "rulebook" file part. An empty
+// token or filename omits that part.
+func postMultipart(t *testing.T, f *fixture, path, token, filename string, content []byte) *http.Response {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	if token != "" {
+		_ = mw.WriteField("token", token)
+	}
+	if filename != "" {
+		part, err := mw.CreateFormFile("rulebook", filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := mustReq("POST", path, body.String())
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	r.Host = "127.0.0.1:47326"
+	return serve(f, r).Result()
+}
+
+type rulesStatusBody struct {
+	Loaded   bool   `json:"loaded"`
+	Name     string `json:"name"`
+	Sections int    `json:"sections"`
+	Bytes    int    `json:"bytes"`
+}
+
+func getRulesStatus(t *testing.T, f *fixture) rulesStatusBody {
+	t.Helper()
+	w := f.request("GET", "/meeplemesh/rules/status", "", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("rules status: %d", w.Code)
+	}
+	var m rulesStatusBody
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func errorCode(t *testing.T, body string) string {
+	t.Helper()
+	var m struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		t.Fatal(err)
+	}
+	return m.Error.Code
+}
+
+func TestRulesStatusWithoutRulebook(t *testing.T) {
+	f := newFixture(t, nil, true) // no DataDir: rulebook storage off
+	if m := getRulesStatus(t, f); m.Loaded || m.Name != "" || m.Sections != 0 || m.Bytes != 0 {
+		t.Fatalf("%+v", m)
+	}
+	w := f.request("GET", "/meeplemesh/rules/search?q=bridge", "", nil)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("search without a rulebook: %d", w.Code)
+	}
+	if code := errorCode(t, w.Body.String()); code != "no_rulebook" {
+		t.Fatalf("code %q in %s", code, w.Body.String())
+	}
+}
+
+func TestRulesUploadSearchAndForget(t *testing.T) {
+	dir := t.TempDir()
+	f := rulesFixture(t, dir)
+	token, page := pageToken(t, f)
+	for _, want := range []string{"No rulebook loaded.", `action="/settings/rules"`, `accept=".txt,.md,text/plain,text/markdown"`} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("page lacks %q", want)
+		}
+	}
+
+	// Upload with the right token: 303 and the rules_saved notice.
+	resp := postMultipart(t, f, "/settings/rules", token, "Core Rules.md", []byte(testRulebook))
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("upload status %d", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/?n=rules_saved" {
+		t.Fatalf("upload location %q", loc)
+	}
+	m := getRulesStatus(t, f)
+	if !m.Loaded || m.Name != "Core Rules.md" || m.Sections != 2 || m.Bytes != len(testRulebook) {
+		t.Fatalf("status after upload %+v", m)
+	}
+	_, page = pageToken(t, f)
+	for _, want := range []string{"Core Rules.md", "2 sections", "/settings/rules/forget"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("page after upload lacks %q", want)
+		}
+	}
+
+	// Search returns the expected hits, and total_sections counts them all.
+	w := f.request("GET", "/meeplemesh/rules/search?q=bridge", "", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("search: %d", w.Code)
+	}
+	var sb struct {
+		Sections []struct {
+			ID    int `json:"id"`
+			Score int `json:"score"`
+		} `json:"sections"`
+		TotalSections int `json:"total_sections"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &sb); err != nil {
+		t.Fatal(err)
+	}
+	if sb.TotalSections != 2 || len(sb.Sections) != 2 {
+		t.Fatalf("hits %+v, total %d", sb.Sections, sb.TotalSections)
+	}
+	if sb.Sections[0].ID != 1 || sb.Sections[1].ID != 2 || sb.Sections[0].Score <= sb.Sections[1].Score {
+		t.Fatalf("hits not ranked %+v", sb.Sections)
+	}
+	// limit=1 clamps to a single hit.
+	w = f.request("GET", "/meeplemesh/rules/search?q=bridge&limit=1", "", nil)
+	_ = json.Unmarshal(w.Body.Bytes(), &sb)
+	if len(sb.Sections) != 1 {
+		t.Fatalf("limit=1 returned %d hits", len(sb.Sections))
+	}
+
+	// An empty (or missing) query is refused.
+	for _, q := range []string{"/meeplemesh/rules/search", "/meeplemesh/rules/search?q=%20%20"} {
+		w = f.request("GET", q, "", nil)
+		if w.Code != http.StatusBadRequest || errorCode(t, w.Body.String()) != "bad_query" {
+			t.Fatalf("%s: %d %s", q, w.Code, w.Body.String())
+		}
+	}
+
+	// A new server on the same folder loads the rulebook from disk.
+	f2 := rulesFixture(t, dir)
+	if m := getRulesStatus(t, f2); !m.Loaded || m.Name != "Core Rules.md" || m.Sections != 2 {
+		t.Fatalf("reloaded server %+v", m)
+	}
+
+	// Forget with the token: not loaded any more, and both files are gone.
+	if loc := postForm(f, "/settings/rules/forget", url.Values{"token": {token}}, "").Header.Get("Location"); loc != "/?n=rules_forgot" {
+		t.Fatalf("forget location %q", loc)
+	}
+	if m := getRulesStatus(t, f); m.Loaded {
+		t.Fatalf("still loaded after forget: %+v", m)
+	}
+	for _, name := range []string{RulebookFileName, RulebookNameFile} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s still stored: %v", name, err)
+		}
+	}
+	if m := getRulesStatus(t, rulesFixture(t, dir)); m.Loaded {
+		t.Fatalf("a new server still loads it: %+v", m)
+	}
+
+	// The log carries numbers only: never the rulebook text, the file name, the data
+	// dir, or the query. (The extra servers above log nothing; their own buffers stay
+	// empty, and every request here went through f.)
+	logged := f.logBuf.String()
+	for _, leak := range []string{"shuffle", "bridge", "Core Rules", ".md", "q=", dir} {
+		if strings.Contains(logged, leak) {
+			t.Fatalf("log leaks %q:\n%s", leak, logged)
+		}
+	}
+	if !strings.Contains(logged, "rulebook saved:") || !strings.Contains(logged, "rulebook removed") {
+		t.Fatalf("log lacks the expected lines:\n%s", logged)
+	}
+}
+
+func TestRulesUploadRefusals(t *testing.T) {
+	dir := t.TempDir()
+	f := rulesFixture(t, dir)
+	token, _ := pageToken(t, f)
+	cases := []struct {
+		name, filename, want string
+		content              []byte
+		token                string
+	}{
+		{"bad token", "Core Rules.md", "bad_token", []byte(testRulebook), strings.Repeat("0", len(token))},
+		{"missing token", "Core Rules.md", "bad_token", []byte(testRulebook), ""},
+		{"too large", "big.md", "e_rules_size", bytes.Repeat([]byte("a"), MaxRulebookBytes+1), token},
+		{"binary", "bin.md", "e_rules_text", []byte("# H\n\xff\xfe\n"), token},
+		{"empty file", "empty.md", "e_rules_empty", nil, token},
+		{"no file part", "", "e_rules_empty", nil, token},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			resp := postMultipart(t, f, "/settings/rules", c.token, c.filename, c.content)
+			if loc := resp.Header.Get("Location"); loc != "/?n="+c.want {
+				t.Fatalf("location %q, want /?n=%s", loc, c.want)
+			}
+			if m := getRulesStatus(t, f); m.Loaded {
+				t.Fatalf("loaded despite the refusal: %+v", m)
+			}
+			if _, err := os.Stat(filepath.Join(dir, RulebookFileName)); !os.IsNotExist(err) {
+				t.Fatalf("stored despite the refusal: %v", err)
+			}
+		})
+	}
+	// The refused upload did log the bad-token refusals, but never file contents.
+	logged := f.logBuf.String()
+	if !strings.Contains(logged, "rulebook upload refused: bad token") {
+		t.Fatalf("bad token not logged:\n%s", logged)
+	}
+	for _, leak := range []string{"shuffle", "bridge", "big.md", "bin.md", "empty.md", "Core Rules"} {
+		if strings.Contains(logged, leak) {
+			t.Fatalf("log leaks %q:\n%s", leak, logged)
+		}
+	}
+}
+
+func TestRulesUploadWithoutDataDir(t *testing.T) {
+	f := newFixture(t, nil, true) // DataDir "": storage off
+	token, _ := pageToken(t, f)
+	resp := postMultipart(t, f, "/settings/rules", token, "Core Rules.md", []byte(testRulebook))
+	if loc := resp.Header.Get("Location"); loc != "/?n=e_rules_store" {
+		t.Fatalf("location %q", loc)
+	}
+}
+
+func TestRulesForgetNeedsToken(t *testing.T) {
+	dir := t.TempDir()
+	f := rulesFixture(t, dir)
+	token, _ := pageToken(t, f)
+	if loc := postMultipart(t, f, "/settings/rules", token, "Core Rules.md", []byte(testRulebook)).Header.Get("Location"); loc != "/?n=rules_saved" {
+		t.Fatalf("upload location %q", loc)
+	}
+	if loc := postForm(f, "/settings/rules/forget", url.Values{}, "").Header.Get("Location"); loc != "/?n=bad_token" {
+		t.Fatalf("forget without a token: %q", loc)
+	}
+	if m := getRulesStatus(t, f); !m.Loaded {
+		t.Fatalf("the rulebook vanished on a refused forget: %+v", m)
+	}
+	if _, err := os.Stat(filepath.Join(dir, RulebookFileName)); err != nil {
+		t.Fatalf("the file vanished on a refused forget: %v", err)
+	}
+}
+
+func TestRulesRoutesAreGuarded(t *testing.T) {
+	dir := t.TempDir()
+	f := rulesFixture(t, dir)
+	// A cross-origin search is refused by the guard, before anything else.
+	w := f.request("GET", "/meeplemesh/rules/search?q=bridge", "", map[string]string{"Origin": "https://evil.example"})
+	if w.Code != http.StatusForbidden || errorCode(t, w.Body.String()) != "cross_origin" {
+		t.Fatalf("cross-origin search: %d %s", w.Code, w.Body.String())
+	}
+	// Non-loopback peers are refused on the read and both write routes.
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		target := "/meeplemesh/rules/search?q=bridge"
+		if method == http.MethodPost {
+			target = "/settings/rules"
+		}
+		r := mustReq(method, target, "")
+		r.Host = "127.0.0.1:47326"
+		r.RemoteAddr = "192.168.1.20:5000"
+		if w := serve(f, r); w.Code != http.StatusForbidden {
+			t.Fatalf("%s %s from a non-loopback peer: %d", method, target, w.Code)
+		}
+	}
+	r := mustReq("POST", "/settings/rules/forget", "")
+	r.Host = "127.0.0.1:47326"
+	r.RemoteAddr = "10.0.0.1:1"
+	if w := serve(f, r); w.Code != http.StatusForbidden {
+		t.Fatalf("non-loopback forget: %d", w.Code)
 	}
 }

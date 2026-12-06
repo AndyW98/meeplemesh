@@ -51,7 +51,7 @@ test-connector: ## Connector (Go): gofmt, vet for every OS, unit tests (mock ups
 	@mkdir -p $(TEST_REPORTS)
 	@cd connector && $(GO) test -count=1 -cover ./... > ../$(TEST_REPORTS)/connector-go-test.txt 2>&1; status=$$?; \
 	  sed 's/^/go test (Connector, mock upstreams): /' ../$(TEST_REPORTS)/connector-go-test.txt; exit $$status
-	$(PYTHON) -m unittest connector/scripts/test_package.py
+	$(PYTHON) -m unittest connector/scripts/test_notices.py connector/scripts/test_package.py
 
 connector: ## Build the Connector for this computer -> build/connector/meeplemesh-connector
 	cd connector && CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o ../build/connector/ ./cmd/meeplemesh-connector

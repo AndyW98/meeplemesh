@@ -75,6 +75,13 @@ describe("mod/global.lua host panel wiring", function()
         assert.equal("Empty", ui.values.mm_seat_Blue_kind)
     end)
 
+    it("hides the disputed-moves section (#9) until the adjudicator has items", function()
+        load_global()
+        onLoad("")
+        -- no game adapter runs yet, so the queue is nil and the section is off
+        assert.equal("false", ui.attributes.mm_adj_root.active)
+    end)
+
     it("routes UI events for the host and ignores other players", function()
         load_global()
         onLoad("")
@@ -119,8 +126,10 @@ describe("mod/global.lua host panel wiring", function()
         assert.is_string(state)
         assert.is_true(#state < 2048, "onSave payload is " .. #state .. " bytes")
         local data = JSON.decode(state)
-        assert.equal("connector", data.host_config.mode)
-        assert.equal("ai", data.host_config.seats.Red.kind)
+        assert.equal("meeplemesh", data.format)
+        assert.equal(1, data.version)
+        assert.equal("connector", data.sections.host_config.mode)
+        assert.equal("ai", data.sections.host_config.seats.Red.kind)
 
         -- reload (also what a rewind does): a fresh UI, same settings
         tts_ui.uninstall()
@@ -135,12 +144,128 @@ describe("mod/global.lua host panel wiring", function()
         assert.equal(state, onSave())
     end)
 
+    it("loads a save from the earlier format (no envelope)", function()
+        load_global()
+        onLoad("")
+        mmUiEndEdit(host, "m", "mm_model")
+        -- Build the legacy text from a real envelope: the same host_config,
+        -- saved the old way (JSON.encode({ host_config = ... }), no envelope).
+        local data = JSON.decode(onSave())
+        data.sections.host_config.model = "legacy-model"
+        local legacy = JSON.encode({ host_config = data.sections.host_config })
+
+        tts_ui.uninstall()
+        ui = tts_ui.install()
+        reset_modules()
+        load_global()
+        onLoad(legacy)
+        assert.equal("legacy-model", ui.attributes.mm_model.text)
+    end)
+
+    it("keeps a save from a newer MeepleMesh version untouched", function()
+        load_global()
+        local newer = JSON.encode({ format = "meeplemesh", version = 99, sections = {} })
+        onLoad(newer)
+        local warnings = 0
+        for _, line in ipairs(env.printed) do
+            if tostring(line):find("newer MeepleMesh version", 1, true) then warnings = warnings + 1 end
+        end
+        assert.equal(1, warnings)
+        assert.equal(newer, onSave())
+        mmUiEndEdit(host, "changed-after-load", "mm_model") -- a UI change must not matter
+        assert.equal(newer, onSave())
+    end)
+
     it("ignores a corrupt or foreign script_state", function()
         load_global()
         onLoad("{not json")
         assert.equal("", ui.attributes.mm_model.text)
+        local warned = false
+        for _, line in ipairs(env.printed) do
+            if tostring(line):find("could not be read", 1, true) then warned = true end
+        end
+        assert.is_true(warned, "no corrupt-save warning printed")
         onLoad('{"other":1}')
         assert.equal("Empty", ui.values.mm_seat_Red_kind)
+        assert.equal(3, #env.printed) -- the foreign save is ignored silently
+    end)
+
+    it("drops settings that look like an API key and warns once", function()
+        load_global()
+        onLoad("")
+        mmUiEndEdit(host, "sk-" .. "abc12345", "mm_model")
+        local state = onSave()
+        assert.is_string(state)
+        assert.is_nil(state:find("sk-abc12345", 1, true))
+        local function key_warnings()
+            local n = 0
+            for _, line in ipairs(env.printed) do
+                if tostring(line):find("not saved because they look like an API key: host_config", 1, true) then
+                    n = n + 1
+                end
+            end
+            return n
+        end
+        assert.equal(1, key_warnings())
+        assert.is_nil(onSave():find("sk-abc12345", 1, true))
+        assert.equal(1, key_warnings()) -- the second save does not warn again
+        mmUiEndEdit(host, "normal-model", "mm_model")
+        assert.truthy(onSave():find("normal-model", 1, true)) -- saved again, nothing dropped
+        assert.equal(1, key_warnings())
+        mmUiEndEdit(host, "sk-" .. "abc12345", "mm_model")
+        onSave()
+        assert.equal(2, key_warnings()) -- the warning state was reset, so it warns again
+    end)
+
+    it("keeps the loaded save text when a later save fails", function()
+        load_global()
+        onLoad("")
+        mmUiEndEdit(host, "cloud-model", "mm_model")
+        local state = onSave()
+        assert.is_string(state)
+        assert.is_true(#state > 0, "the configured save is not empty")
+
+        -- Reload the saved envelope, then make the next save fail (JSON.encode
+        -- raises): onSave must return the loaded text, not "" which would wipe
+        -- the host's saved settings. The original encoder is restored even if
+        -- the test fails (the finally Lua 5.2 lacks).
+        tts_ui.uninstall()
+        ui = tts_ui.install()
+        reset_modules()
+        load_global()
+        onLoad(state)
+        local original = JSON.encode
+        local ok, err = pcall(function()
+            rawset(JSON, "encode", function() error("encoder exploded", 0) end)
+            local failed = onSave()
+            assert.equal(state, failed)
+            local n = 0
+            for _, line in ipairs(env.printed) do
+                if tostring(line):find("Settings could not be saved", 1, true) then n = n + 1 end
+            end
+            assert.equal(1, n, "the 'could not be saved' warning was not printed")
+        end)
+        rawset(JSON, "encode", original)
+        if not ok then error(err) end
+    end)
+
+    it("warns once when saving keeps failing", function()
+        load_global()
+        onLoad("")
+        local original = JSON.encode
+        local ok, err = pcall(function()
+            rawset(JSON, "encode", function() error("encoder exploded", 0) end)
+            assert.equal("", onSave()) -- a fresh game has nothing good to keep
+            onSave()
+            onSave()
+        end)
+        rawset(JSON, "encode", original)
+        if not ok then error(err) end
+        local n = 0
+        for _, line in ipairs(env.printed) do
+            if tostring(line):find("Settings could not be saved", 1, true) then n = n + 1 end
+        end
+        assert.equal(1, n, "the error warning repeated on a later checkpoint")
     end)
 
     it("saved state contains no key, with key entry switched on (audit D12)", function()
@@ -172,13 +297,30 @@ describe("mod/global.lua host panel wiring", function()
         assert.equal("No key set", ui.values.mm_key_status)
     end)
 
+    it("never saves a typed key, even one that leaks into a setting (audit D12)", function()
+        load_global(true)
+        onLoad("")
+        mmUiClick(host, "-1", "mm_mode")
+        mmUiClick(host, "-1", "mm_mode") -- custom
+        mmUiEndEdit(host, "https://api.example.com/v1", "mm_base_url")
+        mmUiEndEdit(host, "m", "mm_model")
+        mmUiKeyEndEdit(host, SECRET, "mm_key")
+        local state = onSave()
+        assert.is_string(state)
+        assert.is_nil(state:find(SECRET, 1, true))
+        -- the in-memory key detector also catches the key inside a setting value
+        mmUiEndEdit(host, "m " .. SECRET, "mm_model")
+        state = onSave()
+        assert.is_nil(state:find(SECRET, 1, true))
+    end)
+
     it("keeps assignments intact as players join, switch colour and leave", function()
         load_global()
         onLoad("")
         mmUiEndEdit(host, "m", "mm_model")
         mmUiClick(host, "-1", "mm_seat_Blue_kind")
         mmUiClick(host, "-1", "mm_seat_Blue_kind") -- Blue: AI
-        local before = JSON.decode(onSave()).host_config.seats
+        local before = JSON.decode(onSave()).sections.host_config.seats
 
         local bob = tts_ui.player("Blue", "Bob", false)
         ui.players = { host, bob }
@@ -198,7 +340,7 @@ describe("mod/global.lua host panel wiring", function()
         env.wait:advance(0)
         assert.equal("", ui.values.mm_seat_Green_info)
 
-        assert.same(before, JSON.decode(onSave()).host_config.seats)
+        assert.same(before, JSON.decode(onSave()).sections.host_config.seats)
     end)
 
     it("treats the disconnecting player's colour as empty", function()
