@@ -25,9 +25,10 @@
 --     adapter.observe(seat) and adapter.legalActions(seat). Nothing here takes
 --     a state table.
 --   * Before applying, the revision must still equal the expected revision
---     and the idempotency key must be new. With the revision stub
---     (sdk/state/revision.lua) the queue bumps the revision after apply;
---     issue #6 moves that into state transactions.
+--     and the idempotency key must be new. The queue bumps the counter
+--     (sdk/state/revision.lua) after every applied action; when an adapter
+--     applies through a state transaction (sdk/state/state.lua, #6) the
+--     transaction owns the bump instead (see sdk/state/README.md).
 
 local session_mod = require("sdk.agents.session")
 local agent_log = require("sdk.agents.log")

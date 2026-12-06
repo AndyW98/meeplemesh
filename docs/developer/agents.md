@@ -37,7 +37,7 @@ but not run; **untested** = not run at all.
 | `sdk/agents/log.lua` | Per-seat redacted log with optional TTS sinks |
 | `sdk/security/observation.lua` | Captures `observe(seat)` + `legalActions(seat)` and builds the prompt |
 | `sdk/security/redact.lua` | Redacts keys and control characters, truncates |
-| `sdk/state/revision.lua` | **Stub** revision counter until #6 |
+| `sdk/state/` | Canonical state: entities, transactions, revision, RNG, event log, snapshots (#6) |
 | `tests/fixtures/fake_adapter.lua` | **MOCK** adapter with per-seat secrets for tests |
 
 ## Usage
@@ -213,14 +213,19 @@ Strings are redacted (keys, bearer tokens) and truncated. Sinks:
 `printToColor`; `host_sink()` prints to the host's chat. Nothing uses `log()`
 or `printToAll` (they may be public, UI-9).
 
-## State revision stub (limitation)
+## Canonical state (issue #6)
 
-`sdk/state/revision.lua` is a plain counter. The queue reads it to tag
-requests and bumps it after each applied action. There are no transactions,
-event log or snapshots, and the adapter is trusted to mutate only in
-`apply`. Issue #6 (iteration 2) replaces it with the canonical state; then the
-revision will be bumped by committed transactions instead of by the queue,
-and save/restore will cover the game state, not just the counter.
+`sdk/state/` now holds the canonical state (see its `README.md`:
+`sdk/state/README.md`): an entity store,
+all-or-nothing transactions with rollback, stale/duplicate rejection, a
+seeded deterministic RNG, a bounded redacted event log and snapshot
+serialize/restore primitives.
+
+The agent queue still reads `sdk/state/revision.lua` to tag requests and
+bumps it after each applied action. When an adapter applies actions through
+`state:transact`, the transaction owns the bump instead — do not double
+bump. Relations to the board, disk persistence and secrets storage stay out
+of scope (#7, #8); the queue's apply path is unchanged by #6.
 
 ## Wiring for `mod/global.lua`
 

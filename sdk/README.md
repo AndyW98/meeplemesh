@@ -15,7 +15,7 @@ Each module returns a table and loads its dependencies with
 | Path | Owns | Issue |
 | --- | --- | --- |
 | `version.lua` | Build version and release channel, injected by the build | #2 |
-| `state/` | Canonical entities, revisions, event log, transactions, RNG, snapshots | #6+ |
+| `state/` | Canonical entities, revisions, event log, transactions, RNG, snapshots | #6 |
 | `agents/` | Seat sessions, decision queue, timeouts, retries, cancellation | #5 |
 | `providers/` | Inference providers (OpenAI-compatible first) and transports | #3 |
 | `ui/` | Host configuration and per-seat model UI | #4 |

@@ -1,21 +1,26 @@
--- sdk/state/revision.lua: MINIMAL state-revision stub (issue #5).
+-- sdk/state/revision.lua: the canonical state revision counter (issue #6).
 --
--- LIMITATION: this is only a monotonically increasing counter so the agent
--- queue (sdk/agents/queue.lua) can tag requests with an expected revision and
--- discard stale replies. It is NOT the canonical state: there are no
--- entities, transactions, event log or snapshots here. The real state module
--- (revisions bumped by committed transactions, serialize/restore of the whole
--- state) is issue #6, planned for iteration 2. Until then the queue bumps the
--- revision itself after every applied action.
---
---   local revision = require("sdk.state.revision")
---   local rev = revision.new()   -- starts at 0
+--   local revision_mod = require("sdk.state.revision")
+--   local rev = revision_mod.new()   -- starts at 0
 --   rev:get()                    -- current revision
 --   rev:bump()                   -- after a committed mutation; returns the new revision
 --   rev:set(n)                   -- restore / rewind (non-negative integer)
---   rev:serialize()              -- { revision = n } for onSave
+--   rev:serialize()              -- { revision = n } for snapshots and onSave
+--
+-- This counter is the single ordering device for the canonical state
+-- (sdk/state/state.lua): every committed transaction bumps it exactly once,
+-- and every agent request is tagged with the revision it was built against,
+-- so a reply whose expected revision no longer matches is stale and is
+-- rejected without mutation (docs/ARCHITECTURE.md, "Adapter contract").
+--
+-- The agent queue (sdk/agents/queue.lua) also uses this counter directly to
+-- tag and stale-check its requests. When an adapter applies actions through
+-- state transactions, the transaction owns the bump (see sdk/state/README.md
+-- for the integration note).
+--
+-- Pure Lua 5.2 / MoonSharp safe: no library beyond assert/math.
 
-local M = { STUB = true }
+local M = {}
 
 local Revision = {}
 Revision.__index = Revision
