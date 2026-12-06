@@ -10,6 +10,7 @@ on real TTS behaviour still needs an in-game check (see
 | --- | --- | --- |
 | `tts.lua` | `print`, `log`, `printToAll`, `printToColor`, `broadcastToAll`, `broadcastToColor` (captured) | UI-8, UI-9 |
 | `tts.lua` | `Wait.time/frames/condition/stop/stopAll` with a fake clock (`env.wait:advance(s)`) | documented Wait API |
+| `tts_ui.lua` | `UI.setAttribute/getAttribute/setValue/getValue` (recorded), `Player.getPlayers()` (`env.players`), minimal `JSON` (only if no `JSON` global exists; sorts keys, unlike TTS) | UI-6, LUA-11 |
 | `tts.lua` | `WebRequest.custom/get/post` that only records requests; tests complete them with `env:respond(i, {...})` (set `response_headers` for `getResponseHeader`) | WR-1..WR-7, WR-11 |
 | `tts.lua` | `JSON.encode/decode` (pure-Lua codec) | LUA-11 |
 

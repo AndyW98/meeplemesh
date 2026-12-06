@@ -87,6 +87,18 @@ def package(build_dir, dist_dir, version=None):
         entries.append((prefix + name, data))
         described.append((name, "TTS %s script (paste into the %s tab)" % (
             target["target"], target["target"].capitalize())))
+        ui = target.get("ui")
+        if ui:
+            ui_name = ui["file"]
+            if not ui_name.endswith(".xml") or FORBIDDEN_NAME_RE.search(ui_name) or "/" in ui_name:
+                raise PackageError("refusing to package %r" % ui_name)
+            with open(os.path.join(build_dir, ui_name), "rb") as fh:
+                ui_data = fh.read()
+            if sha256_bytes(ui_data) != ui["sha256"]:
+                raise PackageError("%s does not match its manifest checksum; rebuild" % ui_name)
+            entries.append((prefix + ui_name, ui_data))
+            described.append((ui_name, "TTS %s UI XML (paste into the %s UI tab)" % (
+                target["target"], target["target"].capitalize())))
     entries.append((prefix + "manifest.json", manifest_bytes))
     described.append(("manifest.json", "Build manifest: version, channel, sizes, SHA-256 per script"))
     described.append(("INSTALL.md", "These notes"))
