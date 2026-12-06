@@ -24,7 +24,7 @@
 <Button id="mm_toggle" visibility="Host" rectAlignment="UpperRight" offsetXY="-10 -60" width="120" height="30"
         onClick="mmUiClick" tooltip="MeepleMesh host settings">MeepleMesh</Button>
 
-<Panel id="mm_panel" visibility="Host" active="false" rectAlignment="MiddleCenter" width="720" height="720"
+<Panel id="mm_panel" visibility="Host" active="false" rectAlignment="MiddleCenter" width="720" height="870"
        color="#1E1E1EF0" allowDragging="true" returnToOriginalPositionWhenReleased="false">
   <VerticalLayout padding="12" spacing="6" childForceExpandHeight="false">
 
@@ -217,6 +217,24 @@
         <Button id="mm_ttt_new" preferredWidth="140" onClick="mmUiClick" tooltip="Clear the board and start again with X">New game</Button>
         <Button id="mm_ttt_ai" preferredWidth="140" onClick="mmUiClick" tooltip="Let AI seats play, or pause them">Start AI</Button>
         <Button id="mm_ttt_retry" active="false" preferredWidth="180" onClick="mmUiClick" tooltip="Ask the model again for the move it could not make">Retry AI move</Button>
+      </HorizontalLayout>
+    </VerticalLayout>
+
+    <!-- Update notices (#33, sdk/updates/panel_section.lua; copied from sdk/updates/section.xml). -->
+    <VerticalLayout id="mm_upd_root" preferredHeight="150" childForceExpandHeight="false" spacing="4">
+      <Text class="mmHeading" preferredHeight="22">Updates</Text>
+      <Text id="mm_upd_status" class="mm" preferredHeight="36" fontSize="11" alignment="UpperLeft">Not checked yet.</Text>
+      <Text id="mm_upd_note" class="mm" active="false" preferredHeight="30" fontSize="11" alignment="UpperLeft"></Text>
+      <HorizontalLayout id="mm_upd_link_row" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="8">
+        <Text class="mm" preferredWidth="110" alignment="MiddleLeft">Release notes</Text>
+        <InputField id="mm_upd_link" class="mm" preferredWidth="520" fontSize="11" readOnly="true"
+                    onEndEdit="mmUiEndEdit"></InputField>
+      </HorizontalLayout>
+      <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
+        <Button id="mm_upd_check" preferredWidth="140" onClick="mmUiClick">Check now</Button>
+        <Button id="mm_upd_dismiss" active="false" preferredWidth="110" onClick="mmUiClick">Dismiss</Button>
+        <Button id="mm_upd_snooze" active="false" preferredWidth="140" onClick="mmUiClick">Snooze 1 day</Button>
+        <Button id="mm_upd_optout" preferredWidth="200" onClick="mmUiClick">Turn update checks off</Button>
       </HorizontalLayout>
     </VerticalLayout>
   </VerticalLayout>
