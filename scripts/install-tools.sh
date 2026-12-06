@@ -55,13 +55,18 @@ if ! have lua5.2 || ! have luac5.2 || ! have luarocks; then
     DEBIAN_FRONTEND=noninteractive "${sudo_cmd[@]}" apt-get install -y -q "${APT_PACKAGES[@]}"
 fi
 
+# Install rocks into the system tree so every user (e.g. the CI runner user, not
+# root) finds the modules and executables: sudo luarocks otherwise defaults to
+# root's per-user tree (~root/.luarocks), invisible to the invoking user.
+ROCKS_TREE="/usr/local"
+
 rock() {
     local name="$1" version="$2"
-    if luarocks --lua-version=5.2 show "$name" 2>/dev/null | grep -q "^$name ${version%-*}"; then
+    if luarocks --lua-version=5.2 --tree="$ROCKS_TREE" show "$name" 2>/dev/null | grep -q "^$name ${version%-*}"; then
         echo "rock $name $version already installed"
     else
         echo "installing rock $name $version for Lua 5.2"
-        "${sudo_cmd[@]}" luarocks --lua-version=5.2 install "$name" "$version"
+        "${sudo_cmd[@]}" luarocks --lua-version=5.2 --tree="$ROCKS_TREE" install "$name" "$version"
     fi
 }
 
