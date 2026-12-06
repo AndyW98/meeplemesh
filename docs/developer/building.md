@@ -34,7 +34,7 @@ make deploy                # push into the LOCAL dev save loaded in TTS
 | `make clean` | Removes `build/`, `dist/`, coverage stats | |
 
 Requirements: `python3` (3.8+, standard library only), `lua5.2`, `luac5.2`,
-`busted`, `luacheck`, `luacov`, `luacov-html`. `scripts/install-tools.sh`
+`busted`, `luacheck`, `luacov` (its built-in HTML reporter). `scripts/install-tools.sh`
 installs them with apt and luarocks (pinned rock versions inside the script)
 and is idempotent; CI (#32) calls it. In this container it was only run with
 `--check`; the install path is untested here (no network).
@@ -206,7 +206,7 @@ excluded.
 | --- | --- | --- |
 | Lua unit tests | `build/reports/tests/lua-junit.xml` | JUnit XML (busted `-o junit`) |
 | Tooling tests | `build/reports/tests/tools-junit.xml` | JUnit XML (`tests/tools/run.py`) |
-| Coverage | `build/reports/coverage/index.html` | LuaCov HTML (luacov-html), covers `sdk/`, `adapters/`, `mod/` |
+| Coverage | `build/reports/coverage/index.html` | LuaCov built-in HTML reporter, covers `sdk/`, `adapters/`, `mod/` |
 
 #34 publishes these on Pages labelled as **mocked unit tests**. Both JUnit
 files are written even when tests fail.
