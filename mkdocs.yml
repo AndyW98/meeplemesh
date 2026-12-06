@@ -46,7 +46,7 @@ nav:
   - Home: index.md
   - User guide:
       - Install: user-guide/install.md
-      # Host setup (user-guide/host-setup.md) is added by #4; add its nav line here when it lands.
+      - Host setup: user-guide/host-setup.md
       - Updating: user-guide/updating.md
       - Troubleshooting: user-guide/troubleshooting.md
   - Developer guide:
