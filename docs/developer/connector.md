@@ -44,8 +44,24 @@ installer, terminal or config file**.
 | `github.com/godbus/dbus/v5` | v5.2.2 | BSD-2-Clause | Linux Secret Service backend |
 | `golang.org/x/sys` | v0.27.0 | BSD-3-Clause | Windows registry (start with computer) |
 
-Release notes or an About page should carry these notices before a 1.0
-release (follow-up; the binaries do not embed licence texts yet).
+These licences require the copyright notice and licence text to accompany
+redistributed binaries, so every release archive carries a
+`THIRD_PARTY_NOTICES.txt`. The table is for reading only: the file is
+**generated at build time** (`connector/scripts/notices.py`, called by
+`release.sh` for each GOOS/GOARCH) from `go version -m <binary>`, so it lists
+exactly the modules linked into that binary (Windows links wincred and
+`x/sys`, Linux links godbus, macOS only go-keyring; test-only modules such as
+testify, go-spew, go-difflib, objx and yaml.v3 are not linked) plus the Go
+toolchain's own `LICENSE` from `GOROOT`. Licence texts are read from the module
+cache. The build fails if a linked module has no licence file or its licence is
+not recognised as MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0 or ISC (matching
+is conservative; ambiguous text is refused), so a new or changed dependency is
+a conscious decision: read its licence, and extend `classify()` only if it is a
+standard permissive one. `.github/scripts/verify-release-zip.py` fails the
+release if an archive lacks the file, if a module the binary links is missing
+from it or has no licence text, or if the toolchain version differs. The
+settings page footer and `--version` point to the file. v1.0.0's assets lack
+the notices and are not edited in place; the next release's notes say so.
 
 ## How it works
 
@@ -225,9 +241,13 @@ limitation; a GUI-subsystem build or tray icon is a follow-up).
 
 | Asset | Contents |
 | --- | --- |
-| `meeplemesh-connector-<v>-windows-x64.exe`, `-windows-arm64.exe` | the program (double-click) |
-| `meeplemesh-connector-<v>-macos-arm64.zip`, `-macos-x64.zip` | `meeplemesh-connector` (mode 0755) |
-| `meeplemesh-connector-<v>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | `meeplemesh-connector` (mode 0755) |
+| `meeplemesh-connector-<v>-windows-x64.zip`, `-windows-arm64.zip` | `meeplemesh-connector.exe`, `THIRD_PARTY_NOTICES.txt` |
+| `meeplemesh-connector-<v>-macos-arm64.zip`, `-macos-x64.zip` | `meeplemesh-connector` (mode 0755), `THIRD_PARTY_NOTICES.txt` |
+| `meeplemesh-connector-<v>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | `meeplemesh-connector` (mode 0755), `THIRD_PARTY_NOTICES.txt` |
+
+Windows was a bare `.exe` in v1.0.0. It is a ZIP now so the notices travel with
+the program (the alternative, a separate notices asset, can be lost when the
+file is copied to another computer).
 
 `package.py` writes archives with fixed timestamps/owners and merges their
 SHA-256 lines into `dist/SHA256SUMS.txt`. Two builds on the same machine gave
@@ -317,7 +337,7 @@ save; never record keys.
 
 | # | Check | Expected | Result |
 | --- | --- | --- | --- |
-| C-1 | Windows: download the `.exe` from a release, double-click | SmartScreen warning as documented; after "Run anyway" a console window and the settings page in the default browser | not yet run |
+| C-1 | Windows: download the `.zip` from a release, extract it, double-click `meeplemesh-connector.exe` | SmartScreen warning as documented; after "Run anyway" a console window and the settings page in the default browser | not yet run |
 | C-2 | macOS (Apple silicon and Intel): unzip, open | Gatekeeper block as documented; after allowing, Terminal window and settings page | not yet run |
 | C-3 | Linux: extract, run from a file manager and from a terminal | settings page opens (`xdg-open`); OS store used on a desktop with a keyring | not yet run |
 | C-4 | Save a key for each OS; check Credential Manager / Keychain Access / Seahorse | entry `MeepleMesh Connector` / provider id; no `keys.json` | not yet run |
@@ -364,5 +384,4 @@ here. Never record the key or full responses.
   for now; screenshots need the real dialogs).
 - Code signing/notarization (owner decision above); a macOS `.app` bundle and
   a Windows build without a console window (tray icon).
-- Licence notices for bundled Go modules in the release.
 - Dollar spend caps (needs per-model prices).

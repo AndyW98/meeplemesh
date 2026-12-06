@@ -87,8 +87,15 @@ That run checks out the tag, rebuilds its bundle, inspects it, and publishes the
 and checksums with the tag's section of `CHANGELOG.md` as the notes. If the release already exists
 it does nothing.
 
-## Future: Connector binaries (#37)
+## Connector binaries (#37, #45)
 
-The Connector desktop app will attach platform binaries to the same release. Marked placeholders:
-`release.yml` (build step), `release.config.cjs` (github assets) and `EXTRA_DIST_PATTERNS` in
-`.github/scripts/verify-release-zip.py`. Not implemented yet.
+`release.config.cjs`'s `prepareCmd` runs `connector/scripts/release.sh`, which cross-compiles
+six Connector archives, generates a `THIRD_PARTY_NOTICES.txt` for each from the modules linked
+into that binary, and packs it next to the program (`.zip` for Windows and macOS, `.tar.gz`
+for Linux). `.github/scripts/verify-release-zip.py` fails the release if an archive lacks
+the notices or a linked module is missing from them; the build itself fails on an unknown or
+non-permissive licence. Details: docs/developer/connector.md. The github plugin's `assets` list
+in `release.config.cjs` and `EXTRA_DIST_PATTERNS` in the inspector must stay in step.
+
+The first release with notices (v1.0.0's assets had none and are not edited) should say so in
+its notes; the fix commit's body states it.

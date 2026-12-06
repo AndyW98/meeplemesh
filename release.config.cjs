@@ -46,9 +46,9 @@ module.exports = {
         { path: 'dist/meeplemesh-*.zip', label: 'MeepleMesh mod bundle (ZIP)' },
         { path: 'dist/meeplemesh-*-INSTALL.md', label: 'Installation instructions' },
         { path: 'dist/SHA256SUMS.txt', label: 'SHA-256 checksums' },
-        // MeepleMesh Connector (#37): unsigned binaries, checksummed in SHA256SUMS.txt.
-        { path: 'dist/meeplemesh-connector-*-windows-x64.exe', label: 'MeepleMesh Connector (Windows x64)' },
-        { path: 'dist/meeplemesh-connector-*-windows-arm64.exe', label: 'MeepleMesh Connector (Windows Arm)' },
+        // MeepleMesh Connector (#37): unsigned binaries with THIRD_PARTY_NOTICES.txt (#45), checksummed in SHA256SUMS.txt.
+        { path: 'dist/meeplemesh-connector-*-windows-x64.zip', label: 'MeepleMesh Connector (Windows x64)' },
+        { path: 'dist/meeplemesh-connector-*-windows-arm64.zip', label: 'MeepleMesh Connector (Windows Arm)' },
         { path: 'dist/meeplemesh-connector-*-macos-arm64.zip', label: 'MeepleMesh Connector (macOS Apple silicon)' },
         { path: 'dist/meeplemesh-connector-*-macos-x64.zip', label: 'MeepleMesh Connector (macOS Intel)' },
         { path: 'dist/meeplemesh-connector-*-linux-x64.tar.gz', label: 'MeepleMesh Connector (Linux x64)' },

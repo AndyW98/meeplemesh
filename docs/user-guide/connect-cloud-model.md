@@ -42,14 +42,19 @@ to the provider you chose.
 
    | Your computer | File to download |
    | --- | --- |
-   | Windows (most PCs) | `meeplemesh-connector-...-windows-x64.exe` |
-   | Windows on an Arm laptop | `meeplemesh-connector-...-windows-arm64.exe` |
+   | Windows (most PCs) | `meeplemesh-connector-...-windows-x64.zip` |
+   | Windows on an Arm laptop | `meeplemesh-connector-...-windows-arm64.zip` |
    | Mac with Apple silicon (M1 or newer) | `meeplemesh-connector-...-macos-arm64.zip` |
    | Mac with an Intel processor | `meeplemesh-connector-...-macos-x64.zip` |
    | Linux | `meeplemesh-connector-...-linux-x64.tar.gz` (or `-arm64`) |
 
    Not sure which Mac you have? Apple menu > **About This Mac**: "Chip: Apple"
    means Apple silicon, "Processor: Intel" means Intel.
+   Each download is a ZIP or `.tar.gz` archive holding the program and
+   `THIRD_PARTY_NOTICES.txt`, the licence notices for the open-source code
+   inside it. Keep the notices file next to the program. On Windows, extract
+   the ZIP first (right-click, **Extract All**), then open
+   `meeplemesh-connector.exe`.
 4. **Open the downloaded file.** Your computer will probably warn you, because
    the Connector is not signed with a paid certificate yet. See
    [Windows warning](#windows-windows-protected-your-pc) or

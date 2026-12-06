@@ -36,7 +36,8 @@ table{border-collapse:collapse;width:100%} td,th{text-align:left;padding:.3rem;b
 textarea{width:100%;height:12rem;font-family:monospace;font-size:.8rem}
 </style></head><body>
 <h1>MeepleMesh Connector</h1>
-<p class="hint">Version {{.Status.Version}} &middot; running on this computer at {{.Status.SettingsURL}}</p>
+<p class="hint">Version {{.Status.Version}} &middot; running on this computer at {{.Status.SettingsURL}}
+&middot; Third-party licence notices: <code>THIRD_PARTY_NOTICES.txt</code>, next to this program in the download you installed it from</p>
 {{if .Notice}}<div class="box {{if .NoticeBad}}err{{end}}" role="status">{{.Notice}}</div>{{end}}
 
 <div class="box">
