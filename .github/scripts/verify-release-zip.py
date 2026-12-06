@@ -5,8 +5,8 @@
 
 Checks:
   * dist/ holds exactly meeplemesh-<v>.zip, meeplemesh-<v>-INSTALL.md, SHA256SUMS.txt
-    (plus, in future, Connector binaries from issue #37: add their patterns to EXTRA_DIST_PATTERNS)
-  * SHA256SUMS.txt matches the files
+    and, optionally, the MeepleMesh Connector assets (issue #37, EXTRA_DIST_PATTERNS)
+  * SHA256SUMS.txt matches the files and lists every file in dist/
   * the ZIP holds only meeplemesh-<v>/{manifest.json,INSTALL.md} and the scripts listed in its own
     manifest, every entry hashes to the manifest, and no name looks like a save, key, credential,
     cache or absolute/parent path.
@@ -22,8 +22,17 @@ import re
 import sys
 import zipfile
 
-# FUTURE (#37): glob patterns for platform binaries that may sit next to the ZIP in dist/.
-EXTRA_DIST_PATTERNS = []
+# MeepleMesh Connector assets (#37, connector/scripts/release.sh) that may sit next to the ZIP.
+# When any is present, all six platforms must be present.
+EXTRA_DIST_PATTERNS = [
+    "meeplemesh-connector-*-windows-x64.exe",
+    "meeplemesh-connector-*-windows-arm64.exe",
+    "meeplemesh-connector-*-macos-x64.zip",
+    "meeplemesh-connector-*-macos-arm64.zip",
+    "meeplemesh-connector-*-linux-x64.tar.gz",
+    "meeplemesh-connector-*-linux-arm64.tar.gz",
+]
+CONNECTOR_PREFIX = "meeplemesh-connector-"
 
 ALLOWED_EXT = (".lua", ".xml", ".json", ".md")
 FORBIDDEN_RE = re.compile(
@@ -37,12 +46,17 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def read_file(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
 def verify(dist, version=None):
     errors = []
     if not os.path.isdir(dist):
         return ["%s does not exist" % dist]
     names = sorted(os.listdir(dist))
-    zips = [n for n in names if re.fullmatch(r"meeplemesh-.+\.zip", n)]
+    zips = [n for n in names if re.fullmatch(r"meeplemesh-.+\.zip", n) and not n.startswith(CONNECTOR_PREFIX)]
     if len(zips) != 1:
         return ["expected exactly one meeplemesh-<version>.zip in %s, found %s" % (dist, zips)]
     zip_name = zips[0]
@@ -55,20 +69,34 @@ def verify(dist, version=None):
             errors.append("unexpected file in dist/: %s" % n)
     for n in sorted(expected_dist - set(names)):
         errors.append("missing from dist/: %s" % n)
+    connector = [n for n in names if n.startswith(CONNECTOR_PREFIX)]
+    if connector:
+        wanted = [p.replace("*", ver) for p in EXTRA_DIST_PATTERNS]
+        for n in wanted:
+            if n not in names:
+                errors.append("missing Connector asset: %s" % n)
+        for n in connector:
+            if n not in wanted:
+                errors.append("Connector asset for another version: %s" % n)
     if errors:
         return errors
 
     sums_path = os.path.join(dist, "SHA256SUMS.txt")
+    listed = set()
     with open(sums_path, encoding="utf-8") as fh:
         for line in fh:
             if not line.strip():
                 continue
             digest, _, name = line.rstrip("\n").partition("  ")
+            listed.add(name)
             path = os.path.join(dist, name)
             if not os.path.isfile(path):
                 errors.append("SHA256SUMS.txt lists missing file %s" % name)
-            elif sha256(open(path, "rb").read()) != digest:
+            elif sha256(read_file(path)) != digest:
                 errors.append("checksum mismatch for %s" % name)
+    for n in names:
+        if n != "SHA256SUMS.txt" and n not in listed:
+            errors.append("SHA256SUMS.txt does not list %s" % n)
 
     prefix = "meeplemesh-%s/" % ver
     with zipfile.ZipFile(os.path.join(dist, zip_name)) as zf:

@@ -7,7 +7,9 @@
   secret is ever written into this UI: the key field (custom mode, disabled by
   default, gated on probe P07) is cleared by script as soon as it is edited.
 
-  Element ids must match sdk/ui/host_panel.lua (tests/spec/ui/global_xml_spec.lua).
+  Element ids must match sdk/ui/host_panel.lua and, for the "Connect a model" setup
+  guide (#37, ids mm_flow_* and mm_connect_*), sdk/ui/connect_flow.lua
+  (tests/spec/ui/global_xml_spec.lua, tests/spec/ui/connect_flow_spec.lua).
   Handlers: mmUiClick (buttons), mmUiEndEdit (inputs), mmUiKeyEndEdit (key).
   Texts below are placeholders; the script sets them on load.
 -->
@@ -37,6 +39,8 @@
     <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
       <Text class="mm" preferredWidth="110" alignment="MiddleLeft">Connection</Text>
       <Button id="mm_mode" preferredWidth="320" onClick="mmUiClick">mode</Button>
+      <Button id="mm_connect_open" preferredWidth="130" onClick="mmUiClick"
+              tooltip="Step-by-step help to connect a model">Setup guide</Button>
     </HorizontalLayout>
     <Text id="mm_mode_hint" class="mm" preferredHeight="20" fontSize="11" alignment="MiddleLeft"></Text>
 
@@ -45,10 +49,10 @@
       <Button id="mm_preset" preferredWidth="200" onClick="mmUiClick">preset</Button>
     </HorizontalLayout>
 
-    <!-- Reserved for the guided "Connect a model" Connector setup (#37).
-         Shown in connector mode; #37 adds its steps inside this panel. -->
+    <!-- Connector summary (#37), shown in connector mode. The steps are in the
+         setup guide overlay (mm_flow) below. -->
     <VerticalLayout id="mm_connect_slot" active="false" preferredHeight="24" childForceExpandHeight="false">
-      <Text class="mm" fontSize="11" alignment="MiddleLeft">Start the MeepleMesh Connector on this computer, then test the connection.</Text>
+      <Text id="mm_connect_summary" class="mm" fontSize="11" alignment="MiddleLeft">Start the MeepleMesh Connector on this computer, then test the connection.</Text>
     </VerticalLayout>
 
     <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
@@ -182,4 +186,56 @@
 
     <Text id="mm_start_status" class="mm" preferredHeight="22" alignment="MiddleLeft"></Text>
   </VerticalLayout>
+
+  <!-- "Connect a model" setup guide (#37). Covers the settings while open.
+       TTS documents no way to open a web page in the system browser (probe P09),
+       so the download address is a read-only field the host can copy; there is
+       no "Open download page" button. -->
+  <Panel id="mm_flow" active="false" width="720" height="720" color="#1E1E1EFF">
+    <VerticalLayout padding="14" spacing="6" childForceExpandHeight="false">
+      <HorizontalLayout preferredHeight="32" childForceExpandWidth="false" spacing="8">
+        <Text class="mmHeading" preferredWidth="520">Connect a model</Text>
+        <Button id="mm_flow_close" preferredWidth="160" onClick="mmUiClick">Back to settings</Button>
+      </HorizontalLayout>
+
+      <VerticalLayout id="mm_flow_choices" spacing="6" childForceExpandHeight="false">
+        <Text class="mm" preferredHeight="26" alignment="MiddleLeft">How should the AI players think? Pick one; you can change it later.</Text>
+        <Button id="mm_flow_choose_local" preferredHeight="40" onClick="mmUiClick">Local model on this computer (no key)</Button>
+        <Text class="mm" preferredHeight="34" fontSize="11" alignment="UpperLeft">A model program such as Ollama or LM Studio runs on this computer. No account or key needed, but the computer must be fast enough.</Text>
+        <Button id="mm_flow_choose_cloud" preferredHeight="40" onClick="mmUiClick">Cloud provider (uses MeepleMesh Connector)</Button>
+        <Text class="mm" preferredHeight="34" fontSize="11" alignment="UpperLeft">Use a provider such as OpenAI or OpenRouter with your own API key. A small helper program, the MeepleMesh Connector, keeps the key on your computer, outside Tabletop Simulator.</Text>
+        <Button id="mm_flow_choose_custom" preferredHeight="40" onClick="mmUiClick">Advanced: custom endpoint</Button>
+        <Text class="mm" preferredHeight="22" fontSize="11" alignment="UpperLeft">Any OpenAI-compatible address. For experts.</Text>
+      </VerticalLayout>
+
+      <VerticalLayout id="mm_flow_cloud" active="false" spacing="5" childForceExpandHeight="false">
+        <Text id="mm_flow_status" class="mm" preferredHeight="24" fontSize="14" fontStyle="Bold" alignment="MiddleLeft">status</Text>
+        <Text id="mm_flow_next" class="mm" preferredHeight="44" alignment="UpperLeft"></Text>
+        <Text id="mm_flow_providers" class="mm" preferredHeight="18" fontSize="11" alignment="MiddleLeft"></Text>
+        <HorizontalLayout id="mm_flow_settings_row" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="8">
+          <Text class="mm" preferredWidth="140" alignment="MiddleLeft">Connector page</Text>
+          <InputField id="mm_flow_settings_url" preferredWidth="530" readOnly="true" onEndEdit="mmUiEndEdit"/>
+        </HorizontalLayout>
+        <HorizontalLayout id="mm_flow_connected_row" active="false" preferredHeight="32" childForceExpandWidth="false" spacing="8">
+          <Button id="mm_flow_provider" preferredWidth="260" onClick="mmUiClick">Provider</Button>
+          <Button id="mm_flow_model" preferredWidth="420" onClick="mmUiClick">Model</Button>
+        </HorizontalLayout>
+        <VerticalLayout id="mm_flow_steps" spacing="4" childForceExpandHeight="false">
+          <Text id="mm_flow_step1" class="mm" preferredHeight="36" alignment="UpperLeft"></Text>
+          <InputField id="mm_flow_url" preferredHeight="30" readOnly="true" onEndEdit="mmUiEndEdit"/>
+          <Text class="mm" preferredHeight="18" fontSize="11" alignment="MiddleLeft">Click the box, press Ctrl+A then Ctrl+C (Cmd on a Mac) to copy, and paste it into your browser's address bar.</Text>
+          <Text id="mm_flow_step2" class="mm" preferredHeight="36" alignment="UpperLeft"></Text>
+          <Text id="mm_flow_step3" class="mm" preferredHeight="36" alignment="UpperLeft"></Text>
+          <Text id="mm_flow_step4" class="mm" preferredHeight="22" alignment="UpperLeft"></Text>
+        </VerticalLayout>
+        <HorizontalLayout preferredHeight="32" childForceExpandWidth="false" spacing="8">
+          <Button id="mm_flow_retry" preferredWidth="140" onClick="mmUiClick">Check again</Button>
+          <Button id="mm_flow_test" preferredWidth="150" onClick="mmUiClick">Test connection</Button>
+          <Button id="mm_flow_done" preferredWidth="100" onClick="mmUiClick">Done</Button>
+          <Button id="mm_flow_back" preferredWidth="150" onClick="mmUiClick">Other options</Button>
+        </HorizontalLayout>
+        <Text id="mm_flow_test_status" class="mm" preferredHeight="22" alignment="MiddleLeft"></Text>
+      </VerticalLayout>
+    </VerticalLayout>
+  </Panel>
 </Panel>

@@ -8,6 +8,10 @@ BUSTED  ?= busted
 LUACHECK ?= luacheck
 LUACOV  ?= luacov
 PYTHON  ?= python3
+GO      ?= go
+# Use the installed Go (1.24+); never download another toolchain implicitly.
+GOTOOLCHAIN ?= local
+export GOTOOLCHAIN
 
 BUILD_DIR   := build/mod
 REPORTS     := build/reports
@@ -17,7 +21,7 @@ COVERAGE_DIR := $(REPORTS)/coverage
 export PYTHONDONTWRITEBYTECODE := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help build lint test test-lua test-tools coverage check forbidden deploy deploy-dry-run release tools-check clean
+.PHONY: help build lint test test-lua test-tools test-connector connector connector-release coverage check forbidden deploy deploy-dry-run release tools-check clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-15s %s\n", $$1, $$2}'
@@ -29,7 +33,7 @@ lint: ## luacheck (TTS globals, Lua 5.2) and shell syntax checks
 	$(LUACHECK) .
 	@for f in scripts/*.sh; do bash -n "$$f" || exit 1; done; echo "bash -n: scripts/*.sh OK"
 
-test: test-lua test-tools ## Run all unit tests (mocked); JUnit XML in build/reports/tests
+test: test-lua test-tools test-connector ## Run all unit tests (mocked); reports in build/reports/tests
 
 test-lua: ## busted specs on Lua 5.2 -> build/reports/tests/lua-junit.xml
 	@mkdir -p $(TEST_REPORTS)
@@ -39,6 +43,22 @@ test-lua: ## busted specs on Lua 5.2 -> build/reports/tests/lua-junit.xml
 
 test-tools: ## Python tooling tests -> build/reports/tests/tools-junit.xml
 	$(PYTHON) tests/tools/run.py --junit $(TEST_REPORTS)/tools-junit.xml
+
+test-connector: ## Connector (Go): gofmt, vet for every OS, unit tests (mock upstreams), packaging tests
+	@command -v $(GO) >/dev/null 2>&1 || { echo "Go 1.24+ is needed for the Connector: see docs/developer/connector.md" >&2; exit 1; }
+	@unformatted="$$(cd connector && gofmt -l .)"; if [ -n "$$unformatted" ]; then echo "gofmt needed: $$unformatted" >&2; exit 1; fi
+	cd connector && $(GO) vet ./... && GOOS=windows $(GO) vet ./... && GOOS=darwin $(GO) vet ./...
+	@mkdir -p $(TEST_REPORTS)
+	@cd connector && $(GO) test -count=1 -cover ./... > ../$(TEST_REPORTS)/connector-go-test.txt 2>&1; status=$$?; \
+	  sed 's/^/go test (Connector, mock upstreams): /' ../$(TEST_REPORTS)/connector-go-test.txt; exit $$status
+	$(PYTHON) -m unittest connector/scripts/test_package.py
+
+connector: ## Build the Connector for this computer -> build/connector/meeplemesh-connector
+	cd connector && CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X main.version=$(VERSION)" -o ../build/connector/ ./cmd/meeplemesh-connector
+
+connector-release: ## Cross-compile Connector assets into dist/ (run after make release, VERSION= required)
+	@if [ "$(VERSION)" = "0.0.0-dev" ]; then echo "set VERSION, e.g. make connector-release VERSION=1.2.3" >&2; exit 2; fi
+	connector/scripts/release.sh "$(VERSION)"
 
 coverage: ## LuaCov HTML report -> build/reports/coverage/index.html
 	@rm -rf $(COVERAGE_DIR) && mkdir -p $(COVERAGE_DIR)
@@ -57,9 +77,10 @@ deploy: build ## Push build/mod/global.lua into the loaded LOCAL dev save (loopb
 deploy-dry-run: build ## Fetch scripts from TTS and report what deploy would change
 	$(PYTHON) tools/deploy/tts_deploy.py --bundle $(BUILD_DIR)/global.lua --ui $(BUILD_DIR)/global.xml --dry-run
 
-release: ## Build release assets into dist/ (VERSION= required, e.g. make release VERSION=1.2.3)
+release: ## Build release assets (mod + Connector) into dist/ (VERSION= required, e.g. make release VERSION=1.2.3)
 	@if [ "$(VERSION)" = "0.0.0-dev" ]; then echo "set VERSION, e.g. make release VERSION=1.2.3" >&2; exit 2; fi
 	scripts/build-release.sh "$(VERSION)"
+	connector/scripts/release.sh "$(VERSION)"
 
 tools-check: ## Report whether the toolchain is installed (scripts/install-tools.sh --check)
 	scripts/install-tools.sh --check

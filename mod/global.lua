@@ -7,6 +7,7 @@
 
 local version = require("sdk.version")
 local host_panel = require("sdk.ui.host_panel")
+local connect_flow = require("sdk.ui.connect_flow")
 
 -- In-TTS API key entry (audit D12): OFF until probe P07 shows that text typed
 -- into a visibility="Host" InputField reaches neither the save file nor other
@@ -21,6 +22,8 @@ local test_connection = require("sdk.providers").test_connection
 -- ===========================================================================
 
 local panel = nil
+-- Guided "Connect a model" setup (#37): a section of the panel.
+local flow = nil
 
 -- Adapter from the panel controller to TTS's runtime UI (audit UI-6). The
 -- nil checks only matter outside TTS (unit tests that don't stub UI).
@@ -43,10 +46,10 @@ local function seated_players()
 end
 
 local function decode_state(script_state)
-    if type(script_state) ~= "string" or script_state == "" or not JSON then return nil end
+    if type(script_state) ~= "string" or script_state == "" or not JSON then return {} end
     local ok, data = pcall(JSON.decode, script_state)
-    if ok and type(data) == "table" then return data.host_config end
-    return nil
+    if ok and type(data) == "table" then return data end
+    return {}
 end
 
 local function refresh_players(exclude)
@@ -63,22 +66,28 @@ function onLoad(script_state)
     -- (UI-9), so it is not used for anything sensitive.
     print("[MeepleMesh] " .. version.describe() .. " loaded")
     if panel then panel:dispose() end -- rewind: drop the old panel and its key
+    if flow then flow:dispose() end   -- and stop the old flow's polling
+    local state = decode_state(script_state)
     panel = host_panel.new({
         ui = ui_adapter,
         version = version,
         test_connection = test_connection,
         allow_key_entry = ALLOW_IN_TTS_KEY_ENTRY,
-        saved = decode_state(script_state),
+        saved = state.host_config,
         players = seated_players(),
     })
+    flow = connect_flow.new({ saved = state.connector })
+    panel:add_section(flow:section())
     panel:render()
+    -- Connector mode: find the Connector again (it may have moved to another port).
+    flow:refresh_on_load(panel)
 end
 
 -- Global onSave runs on every save and rewind checkpoint (~10 s, SP-3): keep
 -- it small. Only the non-secret settings whitelist is saved (D12, D13).
 function onSave()
     if not panel or not JSON then return "" end
-    return JSON.encode({ host_config = panel:saved() })
+    return JSON.encode({ host_config = panel:saved(), connector = flow and flow:saved() or nil })
 end
 
 function onPlayerConnect(_player)
@@ -99,7 +108,11 @@ end
 -- (player, value, id); the controller ignores everyone but the host.
 -- luacheck: globals mmUiClick mmUiEndEdit mmUiKeyEndEdit
 function mmUiClick(player, _value, id)
-    if panel then panel:on_click(player, id) end
+    if not panel then return end
+    local was_open = panel.panel_open
+    panel:on_click(player, id)
+    -- First time the host opens the panel in this save: start the setup guide.
+    if flow and not was_open and panel.panel_open then flow:on_panel_opened(panel) end
 end
 
 function mmUiEndEdit(player, value, id)

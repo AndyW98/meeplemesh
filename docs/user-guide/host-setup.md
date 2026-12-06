@@ -34,7 +34,7 @@ Click the **Connection** button to switch between three modes:
 | Mode | When to use | Key in TTS? |
 | --- | --- | --- |
 | **Local model on this computer (no key)** | You run a model server such as Ollama, LM Studio or the llama.cpp server on the hosting computer. Click **Server** to pick one; its usual address is filled in. | No |
-| **Cloud provider via MeepleMesh Connector** | You use a cloud provider. The MeepleMesh Connector (coming with issue #37) runs on your computer and holds your key; TTS only talks to it at `http://127.0.0.1:<port>/v1`. A guided setup will appear in this section. | No |
+| **Cloud provider via MeepleMesh Connector** | You use a cloud provider. The MeepleMesh Connector runs on your computer and holds your key; TTS only talks to it at `http://127.0.0.1:47326/...`. Click **Setup guide** and follow [Connect a cloud model](connect-cloud-model.md). | No |
 | **Advanced: custom endpoint** | Any OpenAI-compatible base URL. For experts. | Only if enabled (see below) |
 
 Then fill in:

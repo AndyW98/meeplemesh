@@ -58,6 +58,7 @@ only exercised in a Linux container against local stand-ins (see
 | P06 | `p06_webrequest_size_stream.lua` | `probe_server.py` | WR-14, WR-15 |
 | P07 | `p07_ui_privacy.lua` | ideally a second client; `scan_save.py` | UI-1..UI-9, UI-11, SEC-1..SEC-4 |
 | P08 | `p08_editor_bridge.lua` + `editor_bridge_probe.py` | nothing else listening on 39998 | EE-5, EE-6, EE-9 |
+| P09 | `p09_open_url.lua` (added by #37) | a web browser | URL-1..URL-4 (below) |
 | M1 | manual | - | TTS version and branch for every result |
 | M2 | manual | a terminal | EE-3 (bind address of 39999 and 39998) |
 | M3 | manual | beta branch | BETA-1, BETA-2 |
@@ -98,6 +99,18 @@ only exercised in a Linux container against local stand-ins (see
 - **P07**: after step 4, run `scan_save.py` on the save and paste its output.
   Record for each client what they saw. Without a second client, record the
   multiplayer rows as "blocked: no second client".
+- **P09** (#37): the TTS API docs @82e567b document **no** function that
+  opens a page in the system browser (full-text search of the cloned docs for
+  `url`, `browser`, `open`, `overlay`, `clipboard`); the only documented
+  browser is the in-game Tablet object (`Browser.url`, Tablet `setValue`), and
+  `InputField` documents a `readOnly` attribute. Claims:
+  **URL-1** no undocumented "open URL" global (names listed, never called);
+  **URL-2** a URL printed in chat is / is not clickable, and where it opens;
+  **URL-3** text in a `readOnly` InputField can be selected and copied with
+  Ctrl+A / Ctrl+C and pasted into the system browser (the setup guide relies
+  on this); **URL-4** (optional) a Tablet shows the page; downloads from it
+  are not expected to reach the computer. Until P09 shows a supported way, the
+  setup guide has **no** "Open download page" button.
 - **M2**: with TTS running and a save loaded, list listening sockets:
   Windows `netstat -ano | findstr ":3999"`, Linux `ss -ltnp | grep 3999`,
   macOS `lsof -nP -iTCP -sTCP:LISTEN | grep 3999`. Record whether 39999 is
@@ -133,6 +146,7 @@ other personal data.
 | P06 | - | - | stable | - | not yet run | unverified |
 | P07 | - | - | stable | - | not yet run | unverified |
 | P08 | - | - | stable | - | not yet run | unverified |
+| P09 | - | - | stable | - | not yet run | unverified |
 | M1 | - | - | stable | - | not yet run | unverified |
 | M2 | - | - | stable | - | not yet run | unverified |
 | M3 | - | - | beta | - | not yet run | unverified |
@@ -148,7 +162,7 @@ output actually shows, and update the matching rows in the audit.
 
 In the agent container (Linux, no TTS), on 2026-12-06:
 
-- All `.lua` probes pass `luac5.2 -p` (syntax) and `luacheck --std lua52` with
+- All `.lua` probes (P09 added for #37 on the same date) pass `luac5.2 -p` (syntax) and `luacheck --std lua52` with
   the TTS globals they use declared. This shows they parse as Lua 5.2, not that
   they run in TTS (MoonSharp).
 - `probe_server.py` was started on `127.0.0.1` and exercised with `curl`:

@@ -35,6 +35,11 @@ jobs:
           node-version: "26"
           cache: npm
       - run: npm ci
+      # Go for the MeepleMesh Connector (#37): tests in make check, cross-compiled release assets.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: connector/go.mod
+          cache-dependency-path: connector/go.sum
       - name: Install Lua 5.2 toolchain
         run: scripts/install-tools.sh
 
@@ -43,10 +48,8 @@ jobs:
           make check
           npm run verify:bump
 
-      # FUTURE (issue #37, "Connector" desktop app): build the per-platform binaries here (or in a
-      # matrix job this job needs), write them to dist/ and add them to SHA256SUMS.txt, then list
-      # them under the @semantic-release/github assets in release.config.cjs and in
-      # EXTRA_DIST_PATTERNS of .github/scripts/verify-release-zip.py. Not implemented yet.
+      # The MeepleMesh Connector binaries (#37) are built by release.config.cjs's prepareCmd
+      # (connector/scripts/release.sh) and attached with the mod bundle.
 
       - name: Publish release
         if: inputs.repair_tag == ''
@@ -67,6 +70,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists."; exit 0; fi
           version="${TAG#v}"
           ./scripts/build-release.sh "$version"
+          if [ -x connector/scripts/release.sh ]; then ./connector/scripts/release.sh "$version"; fi
           python3 .github/scripts/verify-release-zip.py dist "$version"
           # This tag's CHANGELOG.md section, without its heading (inline: older tags lack helper scripts).
           awk -v v="$version" '
@@ -74,6 +78,7 @@ jobs:
             found { print }
             END { if (!found) { print "No CHANGELOG.md section for " v > "/dev/stderr"; exit 1 } }
           ' CHANGELOG.md | sed -e '/./,$!d' > "$RUNNER_TEMP/notes.md"
-          # FUTURE (#37): add the Connector binaries (dist/meeplemesh-connector-*) to this list.
+          # Connector binaries (#37) exist only for tags that contain connector/.
           gh release create "$TAG" "dist/meeplemesh-${version}.zip" "dist/meeplemesh-${version}-INSTALL.md" dist/SHA256SUMS.txt \
+            $(ls dist/meeplemesh-connector-* 2>/dev/null) \
             --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

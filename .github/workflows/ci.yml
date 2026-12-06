@@ -19,6 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Go for the MeepleMesh Connector (#37): make check runs its tests.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: connector/go.mod
+          cache-dependency-path: connector/go.sum
       - name: Install Lua 5.2 toolchain
         run: scripts/install-tools.sh
       - name: Lint, unit tests and build (make check)
@@ -28,6 +33,7 @@ jobs:
       - name: Dev bundle and release-asset inspection
         run: |
           scripts/build-release.sh 0.0.0-ci dev
+          connector/scripts/release.sh 0.0.0-ci
           python3 .github/scripts/verify-release-zip.py dist 0.0.0-ci
       - name: Upload reports
         if: always()

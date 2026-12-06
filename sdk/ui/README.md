@@ -15,6 +15,7 @@ status and diplomacy come later.
 | `host_config.lua` | Config model: connection modes (`local`, `connector`, `custom`), presets, URL/model/timeout validation, per-seat settings, `can_start`, saved (non-secret) form | none |
 | `seats.lua` | Seat list (TTS colours or an adapter list), occupancy from seated players, conflict descriptions | none |
 | `host_panel.lua` | Controller: routes XML events (host only), renders a diff of attribute updates, non-blocking connection test, memory-only key (off by default), section hook for #37 | none (UI adapter injected) |
+| `connect_flow.lua` | "Connect a model" setup guide (#37): three choices, Connector steps, automatic detection and status, fills the connection from the Connector ([docs/developer/connector.md](../../docs/developer/connector.md)) | `Wait` (injectable); requests via `sdk/connector/client.lua` |
 
 The XML is `mod/global.xml`; the TTS glue (events, `onSave`/`onLoad`) is
 `mod/global.lua`. Host instructions and the manual in-game checklist:

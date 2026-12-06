@@ -27,9 +27,11 @@ M.MODE_LABELS = {
     custom = "Advanced: custom endpoint",
 }
 
--- PLACEHOLDER until #37 documents the Connector's default port. The Connector
--- falls back to another port when busy, so the host can edit the base URL.
-M.CONNECTOR_DEFAULT_PORT = 8765
+-- The MeepleMesh Connector's documented default port (#37,
+-- docs/developer/connector.md). When it is busy the Connector uses the next of
+-- 47327-47329; the setup flow (sdk/ui/connect_flow.lua) finds it and updates
+-- the base URL. Keep in sync with sdk/connector/client.lua.
+M.CONNECTOR_DEFAULT_PORT = 47326
 
 --- Endpoint presets for local mode. Default ports are taken from each
 -- server's own documentation and have NOT been tested from TTS: plain-HTTP

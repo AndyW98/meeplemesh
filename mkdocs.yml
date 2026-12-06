@@ -47,6 +47,7 @@ nav:
   - User guide:
       - Install: user-guide/install.md
       - Host setup: user-guide/host-setup.md
+      - Connect a cloud model: user-guide/connect-cloud-model.md
       - Updating: user-guide/updating.md
       - Troubleshooting: user-guide/troubleshooting.md
   - Developer guide:
@@ -57,6 +58,7 @@ nav:
       - Providers: developer/providers.md
       - Agent queue: developer/agents.md
       - Update checks: developer/update-checks.md
+      - Connector: developer/connector.md
       - Releasing: developer/releasing.md
       - CI and Pages: developer/ci-and-pages.md
   - Product:

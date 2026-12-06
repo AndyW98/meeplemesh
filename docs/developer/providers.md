@@ -39,7 +39,7 @@ API, non-streaming (audit D8). `base_url` includes the version path (usually
 | LM Studio | `http://127.0.0.1:1234/v1` | none | depends on model | **untested**; plain HTTP blocked on P04 |
 | llama.cpp `llama-server` | `http://127.0.0.1:8080/v1` | none (optional) | depends on build/model | **untested**; plain HTTP blocked on P04 |
 | vLLM | `http://<lan-host>:8000/v1` | optional | depends on model | **untested**; LAN blocked on P04 |
-| MeepleMesh Connector proxy (#37) | `http://127.0.0.1:<port>/v1` | none in TTS (the proxy injects it) | as the upstream | **not built yet**; plain HTTP blocked on P04 |
+| MeepleMesh Connector (#37) | `http://127.0.0.1:47326/p/<provider>/v1` (set by the setup guide; port 47326-47329) | none in TTS (the Connector injects it) | as the upstream | **untested in TTS** (mocked only); plain HTTP blocked on P04; see [connector.md](connector.md) |
 
 The ports are those servers' usual defaults; check your own setup. "Depends on
 model" means: if the model ignores or rejects tools, set `tool_calls = false`
