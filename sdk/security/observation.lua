@@ -151,20 +151,32 @@ end
 
 --- Cut `s` to at most `max_bytes` bytes without leaving a split UTF-8
 -- sequence at the end (Lua strings are bytes, so a cut can land
--- mid-character). Drops trailing continuation bytes, then one lead byte.
+-- mid-character). Look back over at most 3 trailing continuation bytes
+-- (0x80-0xBF) to find the lead byte; if the bytes from that lead byte to
+-- the end are fewer than the sequence length it announces (0xC0-0xDF -> 2,
+-- 0xE0-0xEF -> 3, 0xF0-0xF7 -> 4), they are an incomplete character and
+-- get dropped. A complete character ending exactly at the cut is kept,
+-- and an ASCII last byte needs no repair.
 local function cut_utf8(s, max_bytes)
     if #s <= max_bytes then return s end
     s = string.sub(s, 1, max_bytes)
-    while #s > 0 do
-        local b = string.byte(s, #s)
-        if b >= 0x80 and b <= 0xBF then
-            s = string.sub(s, 1, #s - 1) -- incomplete sequence: drop the fragment
-        elseif b >= 0xC0 then
-            return string.sub(s, 1, #s - 1) -- lead byte of an incomplete sequence
-        else
-            break
-        end
+    if #s == 0 then return s end
+    local i, steps = #s, 0
+    local b = string.byte(s, i)
+    if b < 0x80 then return s end -- ASCII last byte: nothing to repair
+    while b >= 0x80 and b <= 0xBF and steps < 3 and i > 1 do
+        i = i - 1
+        steps = steps + 1
+        b = string.byte(s, i)
     end
+    local need
+    if b >= 0xC0 and b <= 0xDF then need = 2
+    elseif b >= 0xE0 and b <= 0xEF then need = 3
+    elseif b >= 0xF0 and b <= 0xF7 then need = 4
+    end
+    -- No lead byte found, or fewer bytes than the sequence announces:
+    -- the tail is incomplete, so drop it.
+    if need == nil or #s - i + 1 < need then return string.sub(s, 1, i - 1) end
     return s
 end
 

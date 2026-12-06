@@ -278,11 +278,15 @@ end
 
 -- Cheap shape check for a rules_for() result (issue #9) so a malformed hook
 -- output cannot make build_messages raise (which would hand the decision to a
--- human): every item must be a table with a string text.
+-- human): every item must be a table with a string text and a heading that is
+-- nil or a string.
 local function usable_rules(r)
     if type(r) ~= "table" then return false end
     for _, item in ipairs(r) do
-        if type(item) ~= "table" or type(item.text) ~= "string" then return false end
+        if type(item) ~= "table" or type(item.text) ~= "string"
+            or not (item.heading == nil or type(item.heading) == "string") then
+            return false
+        end
     end
     return true
 end

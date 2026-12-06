@@ -496,6 +496,7 @@ describe("sdk/agents/queue", function()
                 function() return nil end,
                 function() return "not a list" end,
                 function() return { { heading = "H" } } end, -- item without text
+                function() return { { heading = 123, text = "x" } } end, -- non-string heading
                 function() return { 42 } end,                -- item that is not a table
             }
             for i, hook in ipairs(hooks) do
