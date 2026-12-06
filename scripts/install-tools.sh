@@ -13,6 +13,8 @@ set -euo pipefail
 BUSTED_VERSION="2.2.0-1"
 LUACHECK_VERSION="1.1.2-1"
 LUACOV_VERSION="0.17.0-1"
+# luacov.reporter.html requires datafile, but luacov's rockspec does not declare it.
+DATAFILE_VERSION="0.11-1"
 APT_PACKAGES=(lua5.2 liblua5.2-dev luarocks build-essential unzip)
 
 check_only=0
@@ -72,6 +74,7 @@ rock() {
 rock busted "$BUSTED_VERSION"
 rock luacheck "$LUACHECK_VERSION"
 rock luacov "$LUACOV_VERSION"
+rock datafile "$DATAFILE_VERSION"
 
 check_all
 exit $missing
