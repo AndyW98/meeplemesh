@@ -179,6 +179,8 @@ local function cut_utf8(s, max_bytes)
     if need == nil or #s - i + 1 < need then return string.sub(s, 1, i - 1) end
     return s
 end
+-- Shared with sdk/connector/rules.lua so both sides cut excerpts the same way.
+M.cut_utf8 = cut_utf8
 
 --- Validate the optional `rules` part: nil or a list of { heading?, text }.
 -- Returns a list of raw excerpts (possibly empty); raises on anything else.
