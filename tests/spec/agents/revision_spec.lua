@@ -1,0 +1,23 @@
+-- Minimal revision stub used by the queue (issue #5; full state is #6). Pure Lua.
+local revision = require("sdk.state.revision")
+
+describe("sdk/state/revision (stub)", function()
+    it("counts, sets and round-trips", function()
+        assert.is_true(revision.STUB)
+        local r = revision.new()
+        assert.equal(0, r:get())
+        assert.equal(1, r:bump())
+        assert.equal(5, r:set(5))
+        local copy = assert(revision.restore(r:serialize()))
+        assert.equal(5, copy:get())
+        assert.equal(3, revision.new(3):get())
+    end)
+
+    it("rejects bad values", function()
+        assert.has_error(function() revision.new(-1) end)
+        assert.has_error(function() revision.new(1.5) end)
+        assert.has_error(function() revision.new():set("2") end)
+        assert.is_nil((revision.restore({ revision = -2 })))
+        assert.is_nil((revision.restore(nil)))
+    end)
+end)
