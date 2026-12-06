@@ -1,0 +1,2 @@
+# Documentation site toolchain (GitHub Pages workflow, CI docs job and local preview).
+mkdocs-material==9.8.2

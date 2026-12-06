@@ -1,0 +1,63 @@
+site_name: MeepleMesh
+site_description: Configurable AI opponents for Tabletop Simulator. Any game. Any model. Never an empty seat.
+# pages.yml sets SITE_URL from actions/configure-pages; local previews fall back to localhost.
+site_url: !ENV [SITE_URL, "http://127.0.0.1:8000/"]
+repo_url: !ENV [REPO_URL, "https://github.com/AndyW98/meeplemesh"]
+edit_uri: ""
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  palette:
+    scheme: slate
+    primary: custom
+    accent: custom
+  icon:
+    logo: material/dice-multiple-outline
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - search.highlight
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.keys
+
+exclude_docs: |
+  requirements.txt
+
+# Other work packages add pages here: append a line under the matching section.
+nav:
+  - Home: index.md
+  - User guide:
+      - Install: user-guide/install.md
+      # Host setup (user-guide/host-setup.md) is added by #4; add its nav line here when it lands.
+      - Updating: user-guide/updating.md
+      - Troubleshooting: user-guide/troubleshooting.md
+  - Developer guide:
+      - Architecture: ARCHITECTURE.md
+      - Building: developer/building.md
+      - Testing: TESTING.md
+      - TTS API audit: developer/tts-api-audit.md
+      - Providers: developer/providers.md
+      - Releasing: developer/releasing.md
+      - CI and Pages: developer/ci-and-pages.md
+  - Product:
+      - Roadmap: ROADMAP.md
+      - "Iteration 1 acceptance criteria": iterations/iteration-1-acceptance-criteria.md
+  - Test & coverage reports: reports/index.md
