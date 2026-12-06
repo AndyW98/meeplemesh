@@ -152,6 +152,13 @@ function Queue:set_provider(seat, provider)
     self:pump()
 end
 
+--- Change a seat's decision timeout (seconds per attempt). Applies from the
+-- next attempt; the one in flight keeps its timer. Returns true or (false, reason).
+function Queue:set_timeout(seat, seconds)
+    local s = assert(self.sessions[seat], "unknown seat")
+    return s:set_timeout(seconds)
+end
+
 -- Enqueue -----------------------------------------------------------------
 
 --- Queue a decision. spec: seat (string, registered), kind (string, default
@@ -512,8 +519,13 @@ end
 
 -- outcome: applied | stale | duplicate | cancelled
 function Queue:finish(d, outcome, fields)
+    local was_awaiting = d.state == "awaiting_human"
     self:detach(d)
     d.state = outcome
+    -- A seat paused only because this decision waited for the host is free
+    -- again once the decision is gone (cancelled, or the move was made
+    -- another way); otherwise it would never be asked again.
+    self:release_seat(d.seat, was_awaiting)
     self.decisions[d.id] = nil
     fields = fields or {}
     local action = fields.action
@@ -529,9 +541,21 @@ function Queue:finish(d, outcome, fields)
     self:pump()
 end
 
+-- Unpause `seat` if it was paused only for a decision waiting for the host
+-- and none is waiting any more. `was_awaiting`: the decision that just
+-- ended was one of those.
+function Queue:release_seat(seat, was_awaiting)
+    local s = self.sessions[seat]
+    if was_awaiting and s and s.pause_reason == "awaiting_human" and not self:has_awaiting(seat) then
+        s.paused = false
+        s.pause_reason = nil
+    end
+end
+
 function Queue:await_human(d, reason)
     self:detach(d)
     d.state = "awaiting_human"
+    d.reason = reason
     self.awaiting[#self.awaiting + 1] = d.id
     local s = self.sessions[d.seat]
     if s and not s.paused then
@@ -793,6 +817,14 @@ function Queue:seat_status(seat)
     if self.current and self.current.seat == seat then return "thinking" end
     if not s.provider then return "unconfigured" end
     return "idle"
+end
+
+--- The oldest decision waiting for the host as { id, seat, reason } (reason
+-- nil after a restore), or nil.
+function Queue:first_awaiting()
+    local d = self.decisions[self.awaiting[1] or ""]
+    if not d then return nil end
+    return { id = d.id, seat = d.seat, reason = d.reason }
 end
 
 --- Summary: { paused, epoch, current = tag|nil, pending = n, awaiting = {ids}, seats = { seat = status } }.

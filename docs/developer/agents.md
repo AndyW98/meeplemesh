@@ -27,6 +27,7 @@ but not run; **untested** = not run at all.
 | `printToColor` to a color with no seated player | **untested** | documented only (UI-8) |
 | Global `onLoad` wiring and invalidation on rewind | mocked (#10) | `tests/spec/adapters/tictactoe/wiring_spec.lua`, `harness_spec.lua`; not run in TTS |
 | Optional rulebook excerpts in prompts: limits, delimiter stripping, UTF-8-safe cuts, bad hook output ignored | mocked | `tests/spec/security/observation_spec.lua`, `tests/spec/agents/queue_spec.lua` |
+| Fault injection through the Global script: bad output, timeouts, HTTP errors, Connector down, stale/duplicate/late replies, save/load and rewind, host controls | mocked | `tests/spec/faults/` (#12) |
 | Any real model playing through the queue | **untested** | needs the owner's machine |
 
 ## Modules
@@ -293,6 +294,44 @@ end
 Resume (`q:resume()`) from the host UI after providers are configured.
 Private per-seat messages go through `agent_log.color_sink` or
 `printToColor`; never `log()` or `printToAll` (D14).
+
+## Failure handling
+
+Issue #12. Every failure below is injected by a scripted, seeded fault model
+(`tests/harness/faults.lua`, **mocked**) through the real `mod/global.lua`
+and the tic-tac-toe adapter, in `tests/spec/faults/` (part of `make check`).
+Each scenario checks that the canonical game (the adapter snapshot in the
+save) is unchanged by the failure and then plays the game to its end.
+
+| Failure | What happens | Host sees |
+| --- | --- | --- |
+| Malformed output, wrong schema, out-of-range or occupied cell, prose, empty reply, refusal, content filter | Nothing applied; retried with "Your previous answer was rejected: ..." in the next prompt, at most `max_invalid_retries` (2) extra times | after the bound: "Red's AI move needs you: the model kept choosing moves that are not allowed..." |
+| No answer in time | The decision timer (the host's timeout, default 60 s) cancels the request; one more attempt (`max_failure_retries`); a late reply is discarded by its tag | "...did not answer in time. Press Retry AI move, or set a longer timeout." |
+| HTTP 429 | The provider waits for `Retry-After` (capped at 8 s), then retries | nothing, unless it keeps failing |
+| HTTP 5xx, network error (Connector or server down) | Provider retries with backoff (1 s, 2 s), then one more queue attempt: at most 6 requests | "...the model service is not answering. Check it (or the Connector) is running, then Retry AI move." |
+| HTTP 401/403 | No retry (cannot help) | "...the model service refused the API key. Check the key, then press Retry AI move." |
+| Other HTTP 4xx | No retry | "...rejected the request. Check the address and model name, then Retry AI move." |
+| Reply after the position changed | `stale`: nothing applied, not retried; the orchestrator re-enqueues | nothing |
+| Duplicate or late reply, reply after pause, cancel, New game, load or rewind | Discarded by its tag or epoch | nothing |
+| Rulebook lookup fails or the hook raises | The prompt goes without excerpts | nothing |
+| Human illegal drop | Off the grid: reverted, that player is told privately what to do; against the rules: host adjudication, AI paused until settled | "Disputed moves" section |
+
+When the AI waits for the host, the seat pauses (other seats go on) and the
+host can press **Retry AI move**, make the move on the board (a dispute they
+accept) or make the seat Human. Once the waiting decision is gone the seat is
+released and the AI plays its next turn. The texts come from
+`sdk/agents/messages.lua`: built only from the seat name and a fixed reason
+code, at most 160 characters, never keys, URLs or model output; they go to
+the panel and, with `print()`, to the host's chat only (audit UI-8).
+
+Fixes made by #12: a seat stayed paused forever after its waiting decision
+was cancelled; after the host accepted a disputed move the model was asked on
+the wrong turn; the decision timer ignored the host's timeout; every hand-off
+showed the same text.
+
+Mutation checks (each guard removed in a throwaway worktree, a test failed):
+see the #12 report. Nothing here has run in TTS; in-game counterparts are in
+[Building an adapter](adapters.md#in-game-checks-for-the-owner-checklist-11-not-yet-run).
 
 ## Known gaps
 

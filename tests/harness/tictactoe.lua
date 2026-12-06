@@ -68,6 +68,9 @@ local function tool_reply(arguments)
     }
 end
 
+M.tool_reply = tool_reply
+M.json_after = json_after
+
 --- MOCK scripted model as a provider transport (sdk/providers/webrequest_transport
 -- interface). options: seed, mistakes (percent of answers that are wrong:
 -- an occupied cell, an out-of-range cell or no JSON), delay (seconds through
@@ -229,14 +232,16 @@ M.state_of = state_of
 --- Play `games` complete AI vs AI games. options: seed, games (default 3),
 -- mistakes, smart, delay (default 1 s of fake clock per answer),
 -- save_load_at (save and reload after this many moves of every game),
--- max_steps (fake-clock steps per game, default 400).
+-- max_steps (fake-clock steps per game, default 400), model (a transport
+-- to use instead of the scripted model, e.g. tests/harness/faults.lua).
 -- Returns { games = { { status, winner, moves, board, table_matches } },
 -- requests, answers, mistakes, reloads }.
 function M.play(options)
     options = options or {}
     local delay = options.delay == nil and 1 or options.delay
     local session = M.boot({ seed = options.seed, mistakes = options.mistakes, smart = options.smart,
-        delay = delay ~= false and delay or nil, instant_callbacks = options.instant_callbacks })
+        delay = delay ~= false and delay or nil, instant_callbacks = options.instant_callbacks,
+        model = options.model })
     local report = { games = {}, reloads = 0 }
     local ok, err = pcall(function()
         _G.onLoad("")

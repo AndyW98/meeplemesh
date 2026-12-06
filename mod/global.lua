@@ -15,6 +15,7 @@ local persist = require("sdk.state.persist")
 local providers = require("sdk.providers")
 local queue_mod = require("sdk.agents.queue")
 local agent_log = require("sdk.agents.log")
+local agent_messages = require("sdk.agents.messages")
 local registry_mod = require("sdk.board.registry")
 local suppress_mod = require("sdk.board.suppress")
 local reconcile_mod = require("sdk.board.reconcile")
@@ -148,6 +149,9 @@ local function sync_providers()
                     timeout_s = cfg.timeout_s })
             end
             provider_sig[seat] = provider and sig or nil
+            -- The decision timer follows the host's timeout too: a fixed 60 s
+            -- would cut off a slow model the host gave more time.
+            if provider and type(cfg.timeout_s) == "number" then agents:set_timeout(seat, cfg.timeout_s) end
             agents:set_provider(seat, provider)
         end
     end
@@ -203,7 +207,11 @@ local function agent_events(gen)
         elseif event.type == "stale" or event.type == "cancelled" or event.type == "duplicate" then
             tick()
             render()
-        elseif event.type == "awaiting_human" or event.type == "request" then
+        elseif event.type == "awaiting_human" then
+            -- print() reaches the host only (audit UI-8); fixed text, no private data.
+            print("[MeepleMesh] " .. agent_messages.awaiting(event.seat, event.reason))
+            render()
+        elseif event.type == "request" then
             render()
         end
     end
@@ -221,7 +229,8 @@ local function game_status()
     if not any_ai then
         ai = "No AI seat: make " .. game.seat_of("X") .. " (X) or " .. game.seat_of("O") .. " (O) an AI seat."
     elseif #s.awaiting > 0 then
-        ai = "An AI move needs you: Retry AI move, or make the move on the board."
+        local first = agents:first_awaiting()
+        ai = agent_messages.awaiting(first and first.seat, first and first.reason)
     elseif s.paused then
         ai = paused_for_dispute and "AI paused until the disputed moves are settled."
             or "AI paused: press Start AI."
@@ -252,6 +261,7 @@ local function toggle_ai()
     if agents:status().paused then
         paused_for_dispute = false
         sync_providers()
+        tick() -- drop decisions the game no longer waits for before resuming
         agents:resume()
     else
         agents:pause()
@@ -265,9 +275,12 @@ local function retry_ai()
 end
 
 -- After any host UI action: settle disputes, refresh providers, project
--- the board and queue AI work.
+-- the board and queue AI work. tick() runs before the AI resumes, so a
+-- decision the game no longer waits for (the host just made that move) is
+-- cancelled instead of being sent to the model on the wrong turn.
 local function after_ui()
     if not game then return end
+    tick()
     if paused_for_dispute and adjudicator:count() == 0 then
         paused_for_dispute = false
         agents:resume()
@@ -357,7 +370,8 @@ local function handle_object_event(kind, player_color, object)
             .. " was not allowed by the rules and waits for your decision in the MeepleMesh panel.")
     elseif outcome == "rejected" and type(printToColor) == "function" then
         -- Reasons are the adapter's fixed rule texts (no private data in this game).
-        printToColor("[MeepleMesh] That move was put back: " .. tostring(detail) .. ".", player_color)
+        printToColor("[MeepleMesh] That move was put back: " .. tostring(detail)
+            .. ". Drop a piece on an empty cell when it is your turn.", player_color)
     end
     render()
 end
