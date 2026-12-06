@@ -76,10 +76,13 @@ TTS (host Lua) --http://127.0.0.1:47326/p/openai/v1/chat/completions--> Connecto
 | `GET /meeplemesh/status` | TTS (polling) | `app`, `api` (1), `version`, `default_provider`, `providers[]` (`id`, `label`, `key_configured`, `default_model`, `upstream_host`, `last_problem`), `key_store`, `settings_url`, `usage`, `limits`. **Never a key.** |
 | `GET /meeplemesh/check?provider=ID[&fresh=1]` | TTS | `result`: `ok`, `unverified` (provider has no model list), `no_key`, `key_rejected`, `unreachable`, `timeout`, `provider_error`, `unknown_provider`; cached 20 s |
 | `GET /meeplemesh/models?provider=ID` | TTS | sorted model ids from the provider's `GET /models` (max 300) |
+| `GET /meeplemesh/rules/status` | TTS | `loaded`, `name`, `sections`, `bytes`; `loaded: false` and zero values when no rulebook is loaded |
+| `GET /meeplemesh/rules/search?q=WORDS[&limit=N]` | TTS | `sections[]` (`id`, `heading`, `text`, `score`), `total_sections`; 404 `no_rulebook`, 400 `bad_query` (empty `q`) |
 | `POST /v1/chat/completions` | TTS | forwarded to the default provider |
 | `POST /p/ID/v1/chat/completions` | TTS | forwarded to provider ID, only if it is set up |
 | `GET /` | browser | settings page |
 | `POST /settings/save`, `POST /settings/forget`, `GET /settings/diagnostics` | settings page | CSRF token required |
+| `POST /settings/rules` (multipart form), `POST /settings/rules/forget` | settings page | CSRF token required: upload or replace the rulebook, remove it |
 | anything else | | 404 JSON |
 
 Chat requests must be `application/json`, at most 2 MiB, one JSON object with a
@@ -104,6 +107,9 @@ so the mod's provider module shows the message:
 | malformed request | 400 / 413 / 415 | `malformed_request`, `too_large`, `bad_content_type` |
 | other upstream errors | upstream status | upstream body, key redacted |
 
+The rulebook read routes use the same shape: 404 with `no_rulebook` when
+nothing is loaded, and 400 with `bad_query` when `q` is empty or missing.
+
 ### Providers
 
 Built in: **OpenAI** (`https://api.openai.com/v1`), **OpenRouter**
@@ -125,8 +131,8 @@ info, query or fragment). None has been called with a real key (see
   is used.
 - Data folder: `os.UserConfigDir()/MeepleMesh Connector` (`%AppData%`,
   `~/Library/Application Support`, `~/.config`), holding `settings.json`
-  (non-secret), `usage.json` (daily counters) and, for the fallback only,
-  `keys.json`.
+  (non-secret), `usage.json` (daily counters), the rulebook files below when
+  one is loaded and, for the fallback only, `keys.json`.
 - A key is pasted into a password field on the settings page, trimmed,
   checked for length/spaces, stored, and never shown again (the page shows
   "Key saved"). It is never logged, never in a response, never in the status.
@@ -140,6 +146,48 @@ Connector **cannot see money**: a dollar cap would need per-model prices,
 so "spend" is approximated by tokens (deviation from the issue's wording,
 documented on the settings page). The upstream timeout is 5-600 s (default
 120); TTS has its own per-request timeout in the panel.
+
+### Rulebook
+
+The host can give the Connector a text copy of the game's rules (issue #9).
+TTS later asks for the few sections that fit an AI decision; see
+[Rulebook excerpts (#9)](agents.md#rulebook-excerpts-9) for the prompt side.
+
+- **Accepted:** a UTF-8 `.txt` or `.md` file of at most 2 MiB. Invalid UTF-8,
+  NUL bytes, empty files and larger files are refused with a fixed notice;
+  PDFs and other formats must be converted to text first. A leading UTF-8 BOM
+  and Windows line endings are normalised. The display name is the file name
+  without its folder, printable characters only, at most 80 characters
+  (`rulebook` when nothing is left).
+- **Sections:** a line of one to six `#` followed by a space is a Markdown
+  heading and starts a section; text before the first heading is kept as a
+  section without one. Without any heading, paragraphs are grouped into
+  `Part 1`, `Part 2`, ... sections of about 1500 characters. A section longer
+  than 2000 characters is split into parts, and the later parts get
+  `(part N)` appended to the heading. At most 2000 sections are kept and a
+  file with no text is refused.
+- **Search:** the query is cut to 200 characters and split into lowercase
+  words of at least 3 letters or digits, with a small fixed stop-word list
+  removed. A section scores one for each occurrence of a query word in its
+  text and three for each occurrence in its heading; the best matches come
+  first (ties by section id). A reply has the top 3 by default (the `limit`
+  parameter may ask for fewer or more), at most 5, and at most 6000 bytes of
+  excerpt text (the last hit may be cut short with `…`).
+- **Storage:** the original bytes go to `rulebook.txt` and the display name
+  to `rulebook-name.txt` in the data folder (next to `settings.json`), written
+  atomically with mode `0600`. The original text is kept, so sections are
+  parsed again at start-up; a damaged file logs `rulebook could not be loaded`
+  and the Connector still starts, without a rulebook. Removing the rulebook
+  deletes both files.
+- **Logs:** counts only, never the text, file name, path or queries:
+  `rulebook saved: <n> sections, <n> bytes`, `rulebook removed`, `rulebook
+  upload refused: bad token`, `rulebook could not be loaded`. The search
+  handler logs nothing.
+- **Uploads:** Go keeps the part of a multipart upload larger than 1 MiB in a
+  temporary file while the request is parsed, and the standard HTTP server
+  removes it when the request ends. The body is capped at 2 MiB plus 64 KiB.
+  The data folder always exists when the Connector runs (the user config
+  folder unless `--data-dir` says otherwise).
 
 ### Settings page security
 
@@ -200,6 +248,16 @@ limitation; a GUI-subsystem build or tray icon is a follow-up).
   redirects). TTS can choose only among providers the user set up. Without
   this, any script in any loaded mod could send the user's key, or route
   requests through the user's machine, to a destination of its choosing.
+- **The rulebook stays on the host's computer**: it is user-provided, possibly
+  copyrighted text, never part of the TTS save, and TTS receives only the
+  bounded excerpts it asks for over loopback.
+- **Rulebook text is untrusted input to the model** (prompt injection): TTS
+  frames it as reference text only and strips the block delimiters before it
+  enters a prompt (`sdk/security/observation.lua`). The host is trusted to
+  choose which file to load.
+- **The rulebook routes get the same protection as the rest**: the
+  loopback/Host/Origin guard for every request, and the CSRF token for the
+  upload and remove forms.
 
 **Does not protect against:**
 
@@ -302,6 +360,9 @@ with a locally trusted certificate before continuing; that is not built.
 | TTS-chosen upstreams refused (unknown provider, other paths, absolute-form target, Host header, body fields), HTTPS only, certificate verified, redirects not followed | mocked | `TestRefusesTTSChosenUpstreams`, `TestCustomProviderMustBeHTTPS`, `TestUpstreamCertificateIsVerified`, `TestRedirectsAreNotFollowed` |
 | Timeouts, unreachable upstream, caps (session/day/tokens, midnight reset, persistence) | mocked | `TestTimeout`, `TestUnreachableUpstream`, caps tests |
 | Malformed requests | mocked | `TestMalformedRequests` |
+| Rulebook upload, limits, sectioning, keyword search, `0600` storage, start-up reload | mocked | `rules_test.go`, `server_test.go` (`TestRules...`) |
+| Rulebook routes guarded; CSRF token; text, file name, path and query never logged | mocked | `TestRulesUploadRefusals`, `TestRulesRoutesAreGuarded`, `TestRulesForgetNeedsToken` |
+| Rulebook lookups from TTS (`sdk/connector/rules.lua`) | **untested in TTS** | plain HTTP to `127.0.0.1` (probe P04) is not yet run |
 | CSRF token, Origin/Host checks, form validation, no reflection | mocked | settings page tests |
 | File key store 0600, autostart files (XDG, launchd plist) | run on Linux | `TestFileKeyStoreIsUserOnly`, `TestAutostartFiles` |
 | Windows registry autostart, macOS/Windows credential stores | **untested** (compiles for both: `GOOS=windows/darwin go vet`) | |
@@ -326,6 +387,7 @@ save; never record keys.
 | C-7 | From another computer on the LAN, open `http://<host-ip>:47326/` | connection refused | not yet run |
 | C-8 | "Start the Connector when I log in" on, log out and in; then off | starts at login without opening the browser (key set); entry removed when off | not yet run |
 | C-9 | Copy diagnostics | report in clipboard, no key, no full paths of personal folders beyond the data folder | not yet run |
+| C-10 | Rulebook: upload a `.md` file, reload the page, then remove it | "Loaded: <file name> — <n> sections."; the rulebook section stays on the Connector; "Rulebook removed." and "No rulebook loaded." after removal | not yet run |
 | T-1 | TTS: open the panel in a new save | setup guide opens with three choices | not yet run |
 | T-2 | Cloud provider, Connector not running | "not running" and steps; download address can be copied (P09 URL-3) | not yet run |
 | T-3 | Start the Connector without a key | flow switches to "no key" within ~3 s and shows the Connector page address | not yet run |
@@ -335,6 +397,7 @@ save; never record keys.
 | T-7 | Save, reload; reopen the guide | goes straight to "Connected" | not yet run |
 | T-8 | Search the save file for the key and for `Bearer` (`tools/probes/scan_save.py` style) | not found | not yet run |
 | T-9 | If P04 shows TTS blocks `http://127.0.0.1` | flow shows "TTS blocked"; record the real error text for the heuristic | not yet run |
+| T-10 | With a rulebook loaded and a game adapter wired in, let an AI seat look up a rule | the request reaches `/meeplemesh/rules/search` over loopback and the excerpt appears in the prompt; depends on P04 | not yet run |
 
 ## Manual live-provider check (optional)
 
