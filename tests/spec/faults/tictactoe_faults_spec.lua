@@ -127,6 +127,21 @@ describe("fault injection: tic-tac-toe through mod/global.lua (mocked)", functio
             assert.same(before, fh.canon())
             fh.play_out(s)
         end)
+
+        it("a late reply after the host made the move another way is ignored", function()
+            s = fh.boot({ script = { "hold" } })
+            open_centre()
+            assert.equal(1, s.model.requests)
+            fh.host_plays_o(s, 1)            -- the host plays O by hand while the model thinks
+            assert.equal(1, s.model.requests) -- O's turn is over: the model is not asked again
+            local after = fh.canon()
+            assert.is_true(s.model.handles[1].cancelled)
+            assert.equal(1, s.model.release())
+            assert.same(after, fh.canon())
+            local board = fh.board(s)
+            assert.equal(1, fh.count(board, "O"))
+            fh.play_out(s)
+        end)
     end)
 
     describe("HTTP and transport errors", function()

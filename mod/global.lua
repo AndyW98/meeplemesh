@@ -252,6 +252,7 @@ local function toggle_ai()
     if agents:status().paused then
         paused_for_dispute = false
         sync_providers()
+        tick() -- drop decisions the game no longer waits for before resuming
         agents:resume()
     else
         agents:pause()
@@ -265,9 +266,12 @@ local function retry_ai()
 end
 
 -- After any host UI action: settle disputes, refresh providers, project
--- the board and queue AI work.
+-- the board and queue AI work. tick() runs before the AI resumes, so a
+-- decision the game no longer waits for (the host just made that move) is
+-- cancelled instead of being sent to the model on the wrong turn.
 local function after_ui()
     if not game then return end
+    tick()
     if paused_for_dispute and adjudicator:count() == 0 then
         paused_for_dispute = false
         agents:resume()
