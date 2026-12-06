@@ -1,6 +1,6 @@
 # TTS API audit: stable/beta APIs and the local editor bridge
 
-Issue: #1 (iteration 1). Feeds: #2, #3, #4, #5, #33.
+Issue: #1 (iteration 1). Feeds: #2, #3, #4, #5, #7, #33.
 Audit date: 2026-12-06. Status: **desk audit complete; no in-game probe has
 been run.** Nothing below is labelled "verified".
 
@@ -47,7 +47,9 @@ commit above.
 ### Probes
 
 Every runtime claim that needs in-game confirmation names a probe (P01 to P08,
-M1 to M7) in [`tools/probes/`](https://github.com/AndyW98/meeplemesh/blob/main/tools/probes/README.md). The probes have
+M1 to M7, plus P10, written for issue #7 as
+`tools/probes/p10_object_events.lua` but not yet run) in
+[`tools/probes/`](https://github.com/AndyW98/meeplemesh/blob/main/tools/probes/README.md). The probes have
 **not been run**. Their results table is pre-filled "not yet run".
 
 ---
@@ -265,12 +267,18 @@ behaviour is probed on both branches.
 | D15 | **GO: invalidate in-flight requests on load/rewind**; Global `onLoad` runs on rewind too. | documented only (SP-4) | #5 |
 | D16 | **GO with conditions: update checks via `WebRequest.get` over HTTPS** (GitHub API documented by example); custom `User-Agent` and the Steam Workshop endpoint unverified, Workshop checks stay off. | documented only (WR-18); unverified (WR-21) | #33 |
 | D17 | **NO-GO: beta or MCP features as dependencies**; optional extra at most, after M3. | unverified (BETA-1, BETA-2) | #2 |
+| D18 | **GO: key the board map by GUID string and resolve through `getObjectFromGUID` on use.** Never hold Object references across frames, loads or state changes; the lookup returns `nil` for a GUID that no longer exists, so every use must handle `nil`. | documented only (OBJ-1 to OBJ-3) | #7 |
+| D19 | **GO with conditions: tolerate GUID changes.** A state change produces a new object with a new GUID (OBJ-7); whether GUIDs survive load, rewind, Save & Play or copy/paste is unverified (OBJ-5, OBJ-6), so the map is rebuilt on `onLoad` and mismatches are reconciled rather than assumed impossible. | documented only (OBJ-7); unverified (OBJ-5, OBJ-6) | #7 |
+| D20 | **GO with conditions: every scripted move runs inside an explicit suppression guard** (a queue of GUID plus expected transform), because the docs never state whether object events fire for scripted moves or what player they carry (EVT-15, EVT-16). Drop the guard only if P10 shows events do not fire. | unverified (EVT-15, EVT-16) | #7 |
+| D21 | **NO-GO: relying on cancellation to filter human moves.** `onObjectDrop` and `onObjectPickUp` document no return value, `onPlayerAction`'s action list has no drop action, and `tryObjectEnterContainer` receives no player. Only `onPlayerAction` and the `try*` handlers cancel, so a veto is a guard, not the proposal mechanism. | documented only (EVT-2, EVT-10 to EVT-12) | #7 |
+| D22 | **GO: record a human move as a proposal keyed by GUID plus the event's player colour**, and never treat a colour as a person identity: colours are seats and can change (OBJ-9). `steam_id` is available only where a Player object is passed (EVT-10). | documented only (OBJ-9, EVT-10) | #7 |
+| D23 | **GO with conditions: use `interactable = false`, not `locked`, to keep players off objects during scripted animation.** The docs state other objects can still interact with a non-interactable object, but do not state how lock affects player pick-up. | documented only (OBJ-10); unverified (OBJ-11) | #7 |
 
 ## 9. Blockers
 
 1. **No in-game verification.** TTS cannot run in the audit environment; every
-   probe (P01 to P08, M1 to M7) needs the owner's machine. Results stay "not
-   yet run" in `tools/probes/README.md`.
+   probe (P01 to P08, M1 to M7, P10) needs the owner's machine. Results stay
+   "not yet run" in `tools/probes/README.md`.
 2. **Multiplayer checks need a second client** (P07 multiplayer rows, M4, M5).
    Without one they must be reported as blocked.
 3. **Beta branch and MCP tooling are undocumented in the sources available**,
@@ -292,3 +300,93 @@ behaviour is probed on both branches.
   probe alone; it would need network inspection, which is out of scope.
 - The Steam Workshop metadata endpoint and GitHub's unauthenticated rate limit
   (#33) are outside the TTS docs and were not audited here.
+- **P10 (issue #7):** do the object events in section 11 fire when a script
+  moves an object (`setPosition`, `setRotation`, `setPositionSmooth`,
+  `setRotationSmooth`, `takeObject` / `putObject`, `spawnObject*`) or changes
+  `locked` / `interactable`? Which ones, in what order, and what
+  `player_color` is passed when no player acted? This decides whether an
+  explicit suppression guard is needed for scripted moves (D20).
+- **P10:** are GUIDs identical after save/load, rewind, Save & Play and host
+  migration (OBJ-5)? Do copy/paste, state changes and `spawnObjectData` with a
+  GUID that already exists produce a new GUID, the same GUID or an error
+  (OBJ-6)? Is `guid` an empty string or `nil` while `spawning` is true (OBJ-1)?
+- **P10:** does `onPlayerAction` fire for script-initiated actions and for
+  moves that end in a drop, which is not in its action list (EVT-10)? Does
+  returning `false` from its `PickUp` branch also block a scripted pick-up?
+  Do `interactable = false` and `locked` stop a human picking an object up, and
+  is any event emitted (OBJ-10, OBJ-11)?
+- **P10 with a second client:** is each event handler called once per event, or
+  once per client (EVT-18)? This needs the same two-client conditions as M4.
+- **P10:** smooth-move timing is undocumented (OBJ-13). How long does
+  `setPositionSmooth` take, does a second call retarget a move already in
+  flight, and how often must `isSmoothMoving` be polled to see the end? This
+  sets how long a suppression guard must stay up.
+
+## 11. Objects, GUIDs and object events (issue #7)
+
+Feeds the future `sdk/board` module, which must map TTS object GUIDs to logical
+game entities, ignore object events caused by its own scripted moves, and treat
+human moves as proposals that `reconcileBoard` accepts or reverts (see
+`sdk/board/README.md` and "Human physical edits are proposals" in
+`docs/ARCHITECTURE.md`). The API docs and KB were re-read on 2026-12-06 and are
+still at the same source commits as the rest of this document (API docs
+@`82e567b`, KB @`709608e`), so no row below uses a different commit. Still no
+in-game probe has been run: every row is desk research only.
+
+### Object identity and GUIDs (OBJ)
+
+| ID | Finding | Source | Version / branch | Label | Probe |
+| --- | --- | --- | --- | --- | --- |
+| OBJ-1 | **A GUID is a 6-character string.** `Object.guid` is "The 6 character unique Object identifier within Tabletop Simulator. It is assigned correctly once the `spawning` member variable becomes false." `spawning` is a read-only flag for "If the Object is finished spawning", so the identifier is not reliable while an object is still spawning. | [Object: guid](https://api.tabletopsimulator.com/object/#guid), [Object: spawning](https://api.tabletopsimulator.com/object/#spawning), API docs @82e567b | unstated / stable | documented only | P10 reads `guid` before the spawn callback and after it |
+| OBJ-2 | `getGUID()` returns "String of the Object's unique identifier". No page gives a format, validation rule or uniqueness scope beyond OBJ-1 (for example whether the same 6 characters may reappear in another save). | [Object: getGUID](https://api.tabletopsimulator.com/object/#getguid), API docs @82e567b | unstated / stable | documented only (return type); unverified (uniqueness scope) | P10 compares `guid` and `getGUID()` on the same object |
+| OBJ-3 | `getObjectFromGUID(guid)` is a Base (global) function: "Returns Object by its GUID. Will return `nil` if this GUID doesn't currently exist." The same page says the GUID can be obtained by right-clicking an object and opening Scripting, or in a script from any Object via `getGUID()`. There is no other documented lookup by GUID. | [Base: getObjectFromGUID](https://api.tabletopsimulator.com/base/#getobjectfromguid), API docs @82e567b | unstated / stable | documented only | P10 looks up a destroyed object's GUID and expects `nil` |
+| OBJ-4 | **GUIDs are in the save file.** The KB save format lists `GUID` on every `ObjectState`: "Used so objects can reference other objects, ex. joints or scripting". | [KB: Save File Format, Serialized Classes](https://kb.tabletopsimulator.com/custom-content/save-file-format/#serialized-classes), KB @709608e | unstated / stable | documented only | P10, and P07 `scan_save.py` for the field |
+| OBJ-5 | **GUID stability across load is not stated.** No page says a save restores the same GUIDs, or assigns new ones. The `onLoad` example stores GUID strings and resolves them with `getObjectFromGUID` after load, which only works if they are still valid, but that is an example and not a guarantee. Rewind and Save & Play reload the game, so they are covered by the same gap. | [Events: onLoad](https://api.tabletopsimulator.com/events/#onload), API docs @82e567b | unstated / stable | unverified | P10: save, note GUIDs, load, compare; repeat after rewind and Save & Play |
+| OBJ-6 | **GUID collision behaviour is not documented.** `spawnObject` takes no GUID parameter (type, position, rotation, scale, sound, snap_to_grid, callback_function). `spawnObjectData` takes a `data` table and is described as giving "complete control over all persistent properties", but no page states whether that table may contain a GUID, what a copy/paste or clone does to a GUID, or what happens if a GUID already exists. | [Base: spawnObject](https://api.tabletopsimulator.com/base/#spawnobject), [Base: spawnObjectData](https://api.tabletopsimulator.com/base/#spawnobjectdata), [Events: onPlayerAction](https://api.tabletopsimulator.com/events/#onplayeraction) (Copy, Paste), API docs @82e567b | unstated / stable | unverified | P10 spawns from `getData()` and from a hand-built table with an existing GUID |
+| OBJ-7 | **A state change replaces the object.** `onObjectStateChange(object, old_state_guid)` receives "The new Object that spawned as a result of the state change" plus the previous state's GUID, and `getStates()` lists a separate `guid` per state. One logical piece that changes state therefore appears under a different GUID. | [Events: onObjectStateChange](https://api.tabletopsimulator.com/events/#onobjectstatechange), [Object: getStates](https://api.tabletopsimulator.com/object/#getstates), API docs @82e567b | unstated / stable | documented only | P10 records GUIDs before and after `setState` |
+| OBJ-8 | **Container contents are data, not references.** `getObjects()` on a bag or deck returns sub-tables with `guid`, `index`, `name`, `tags`, `memo` and the script fields; the documented way to act on one is `takeObject({index = ...})` or resolving its GUID. | [Object: getObjects](https://api.tabletopsimulator.com/object/#getobjects), API docs @82e567b | unstated / stable | documented only | P10 maps a deck's contents and takes one card by index |
+| OBJ-9 | **Players are identified by colour string, and colour is a seat.** Event parameters are colour strings, `Player.color` is "The player's Player Color" and `changeColor` moves a player to another seat. `Player.steam_id` is "unique to each player's Steam account" but is only reachable from a `Player` object, which only `onPlayerAction` and the player lifecycle events provide. | [Player instance: color](https://api.tabletopsimulator.com/player/instance/#color), [Player instance: steam_id](https://api.tabletopsimulator.com/player/instance/#steam_id), [Player instance: changeColor](https://api.tabletopsimulator.com/player/instance/#changecolor), API docs @82e567b | unstated / stable | documented only | P10 changes colour mid-session and checks the colour passed to later events |
+| OBJ-10 | **`interactable` is the documented way to stop players touching an object.** "If the object can be interacted with by Players. Other object will still be able to interact with it." Script interaction is therefore not blocked, and no event is documented for changing the flag. | [Object: interactable](https://api.tabletopsimulator.com/object/#interactable), API docs @82e567b | unstated / stable | documented only | P10 sets `interactable = false` and tries a pick-up and a scripted `setPosition` |
+| OBJ-11 | **Lock is documented only as a physics state.** `setLock` "Sets if an object is locked in place", `getLock` reports it, and `locked` is "If the object is frozen in place (preventing physics interactions)". Whether a locked object can still be picked up or moved by script, and whether locking fires an event, is not stated. | [Object: setLock](https://api.tabletopsimulator.com/object/#setlock), [Object: getLock](https://api.tabletopsimulator.com/object/#getlock), [Object: locked](https://api.tabletopsimulator.com/object/#locked), API docs @82e567b | unstated / stable | documented only (property); unverified (interaction semantics) | P10 |
+| OBJ-12 | **Scripted movement API.** `setPosition(vector)` "Instantly moves an Object"; `setPositionSmooth(vector, collide, fast)` "Moves the Object smoothly"; `setRotation(vector)` and `setRotationSmooth(vector, collide, fast)` do the same for rotation. `isSmoothMoving()` reports a smooth move started by the two smooth functions, and `getPositionSmooth()` / `getRotationSmooth()` return the current target or `nil`. `getPosition()` / `getRotation()` return the current transform. | [Object: transform functions](https://api.tabletopsimulator.com/object/#setpositionsmooth), API docs @82e567b | unstated / stable | documented only | P10 |
+| OBJ-13 | **Movement timing is undocumented.** No duration, easing, per-frame callback or completion callback is described for `setPositionSmooth` / `setRotationSmooth`; `collide` and `fast` are one-line flags and the return value is only typed boolean. A caller cannot know from the docs when a smooth move has finished except by polling `isSmoothMoving`. | as OBJ-12 | unstated / stable | documented only (absence); unverified (timing) | P10 times a smooth move and a retarget |
+
+### Object events and player identity (EVT)
+
+"Universal" handlers may be defined in the Global script and/or an Object
+script; "Global" handlers only in the Global script; Object handlers only in an
+Object script ([Events](https://api.tabletopsimulator.com/events/#event-handlers)).
+
+| ID | Finding | Source | Version / branch | Label | Probe |
+| --- | --- | --- | --- | --- | --- |
+| EVT-1 | `onObjectPickUp(player_color, object)` is Universal and "Called whenever a Player picks up an Object". `player_color` is the colour string of the player. No return value is documented, so it cannot cancel the pick-up. | [Events: onObjectPickUp](https://api.tabletopsimulator.com/events/#onobjectpickup), API docs @82e567b | unstated / stable | documented only | P10 |
+| EVT-2 | `onObjectDrop(player_color, object)` is Universal and "Called when an object is dropped by a player". No return value is documented, so a drop cannot be cancelled from this callback. | [Events: onObjectDrop](https://api.tabletopsimulator.com/events/#onobjectdrop), API docs @82e567b | unstated / stable | documented only | P10 |
+| EVT-3 | `onObjectSpawn(object)` is Universal and "Called when an object is spawned/created". It has no player parameter. The docs do not say whether copies, state changes, `spawnObject*` calls or objects created while a save loads trigger it. | [Events: onObjectSpawn](https://api.tabletopsimulator.com/events/#onobjectspawn), API docs @82e567b | unstated / stable | documented only (signature); unverified (which creations fire it) | P10 counts spawn events for spawn, copy, paste, state change and load |
+| EVT-4 | `onObjectDestroy(object)` is Universal and fires "whenever an object is about to be destroyed", "immediately before the Object's `onDestroy()`". The Object reference is valid in the callback but "won't be valid next frame". No player parameter. | [Events: onObjectDestroy](https://api.tabletopsimulator.com/events/#onobjectdestroy), API docs @82e567b | unstated / stable | documented only | P10 |
+| EVT-5 | `onObjectEnterZone(zone, object)` and `onObjectLeaveZone(zone, object)` are Universal, take the zone and the object, and have no player parameter. Objects with tags "will only enter zones with compatible tags". `onObjectEnterScriptingZone` / `onObjectLeaveScriptingZone` are deprecated in favour of these. | [Events: onObjectEnterZone](https://api.tabletopsimulator.com/events/#onobjectenterzone), [Events: onObjectLeaveZone](https://api.tabletopsimulator.com/events/#onobjectleavezone), API docs @82e567b | unstated / stable | documented only | P10 |
+| EVT-6 | `onObjectEnterContainer(container, object)` and `onObjectLeaveContainer(container, object)` are Universal; entry "Includes decks". No player parameter and no return value, so these callbacks cannot block container entry. | [Events: onObjectEnterContainer](https://api.tabletopsimulator.com/events/#onobjectentercontainer), [Events: onObjectLeaveContainer](https://api.tabletopsimulator.com/events/#onobjectleavecontainer), API docs @82e567b | unstated / stable | documented only | P10 |
+| EVT-7 | `onObjectRotate(object, spin, flip, player_color, old_spin, old_flip)` is Universal. It is "Only called in response to explicit player rotation actions. Will _not_ be called when physics/collisions cause an object to rotate." Scripted rotation is not mentioned either way. Spin and flip are degrees in \[0, 360). | [Events: onObjectRotate](https://api.tabletopsimulator.com/events/#onobjectrotate), API docs @82e567b | unstated / stable | documented only (physics excluded); unverified (scripted rotation) | P10 calls `setRotation` and `setRotationSmooth` and watches for the event |
+| EVT-8 | `onObjectFlick(object, player_color, impulse)` is Universal; `impulse` is the applied impulse as a Vector. No return value is documented, so a flick cannot be cancelled. | [Events: onObjectFlick](https://api.tabletopsimulator.com/events/#onobjectflick), API docs @82e567b | unstated / stable | documented only | P10 |
+| EVT-9 | `onObjectStateChange(object, old_state_guid)` is Universal; `object` is the new object and `old_state_guid` is "The GUID of previous state/Object". Combines with OBJ-7: the event is the only documented signal that an entity's GUID changed underneath a mapping. | [Events: onObjectStateChange](https://api.tabletopsimulator.com/events/#onobjectstatechange), API docs @82e567b | unstated / stable | documented only | P10 |
+| EVT-10 | `onPlayerAction(player, action, targets)` is Universal and returns a boolean: "Return `false` to prevent the action's default behavior." `player` is a Player instance (so `.color` and `.steam_id` are available), `action` is a `Player.Action` integer and `targets` a list of objects. The documented actions are Copy, Cut, Delete, FlipIncrementalLeft, FlipIncrementalRight, FlipOver, Group, Paste, PickUp, Randomize, RotateIncrementalLeft, RotateIncrementalRight, RotateOver, Select and Under. **There is no drop action in that list.** | [Events: onPlayerAction](https://api.tabletopsimulator.com/events/#onplayeraction), API docs @82e567b | unstated / stable | documented only (actions, cancellation); unverified (script-initiated actions) | P10 checks which actions reach it, including scripted pick-up and a drop |
+| EVT-11 | `tryObjectEnterContainer(container, object)` is Global-only; "Return `false` to prevent the object entering". It receives no player, so a veto cannot depend on who moved the object. `filterObjectEnterContainer` is its deprecated name. | [Events: tryObjectEnterContainer](https://api.tabletopsimulator.com/events/#tryobjectentercontainer), API docs @82e567b | unstated / stable | documented only | P10 |
+| EVT-12 | The other Global-only "try" handlers each receive `player_color` and cancel by returning `false`: `tryObjectRotate(object, spin, flip, player_color, old_spin, old_flip)`, `tryObjectRandomize(object, player_color)` and `tryObjectStateChange(object, new_state_index, player_color)`. | [Events: tryObjectRotate](https://api.tabletopsimulator.com/events/#tryobjectrotate), [Events: tryObjectRandomize](https://api.tabletopsimulator.com/events/#tryobjectrandomize), [Events: tryObjectStateChange](https://api.tabletopsimulator.com/events/#tryobjectstatechange), API docs @82e567b | unstated / stable | documented only | P10 |
+| EVT-13 | **Object-level duplicates exist and are script-scoped:** `onPickUp(player_color)`, `onDrop(player_color)`, `onRotate(spin, flip, player_color, old_spin, old_flip)`, `onDestroy()`, `onStateChange(old_state_guid)` plus `tryObjectEnter(object)`, `tryRotate(...)`, `tryRandomize(player_color)` and `tryStateChange(new_state_index, player_color)`. They can only be defined in an Object script; an Object handler defined in the Global script "simply won't be called", and a Global handler defined in an Object script "simply won't be called" either. | [Events: Object Event Handlers](https://api.tabletopsimulator.com/events/#object-event-handlers), API docs @82e567b | unstated / stable | documented only | P10 installs one object script and one Global handler to confirm which fire |
+| EVT-14 | **Several handlers may run for one event, and a veto stops the rest.** "Typically, if there are multiple event handlers for the one event ... then _all_ of these event handlers will be executed", but "If you return a value that triggers an optional side effect, then subsequent event handlers (for the same event occurrence) will _not_ be executed." A mapping handler may therefore never see an event another script cancelled. | [Events: Event Handler Execution](https://api.tabletopsimulator.com/events/#event-handler-execution), API docs @82e567b | unstated / stable | documented only | P10 with a second script that returns `false` |
+| EVT-15 | **Do object events fire for scripted moves? The docs do not say.** The player-driven callbacks are described as player actions ("Called when an object is dropped by a player", "Called whenever a Player picks up an Object", "Called when a player rotates an object"), the spawn, destroy, zone and container callbacks name no cause at all, and only the rotate events explicitly scope themselves ("Only called in response to explicit player rotation actions. Will _not_ be called when physics/collisions cause an object to rotate"). Scripted movement appears in neither the included nor the excluded case, so `setPosition`, `setPositionSmooth`, `takeObject` and similar calls must be assumed indistinguishable from human moves until P10 runs. | Events pages @82e567b (onObjectPickUp, onObjectDrop, onObjectRotate, onObjectEnterZone, onObjectEnterContainer); no statement about scripts found in API docs or KB | unstated / stable | unverified | P10 |
+| EVT-16 | **The player value for a non-player action is not documented.** `player_color` is typed as a colour string with no `nil` or empty-string case described, so it is unknown what a scripted (playerless) event would pass. | Events pages @82e567b | unstated / stable | unverified | P10 logs the exact argument for scripted moves |
+| EVT-17 | **There is no position-change event.** The event list has pick-up, drop, flick, rotate, zone enter/leave, container enter/leave, spawn, destroy and state change, but no `onObjectMove` or equivalent. Unless EVT-15 shows events fire for scripted moves, a position change is only observable by polling `getPosition`, and a human drag only as a pick-up/drop pair. | [Events: Event Summary](https://api.tabletopsimulator.com/events/#event-summary), API docs @82e567b | unstated / stable | documented only (by omission); unverified (consequences) | P10 |
+| EVT-18 | **Event delivery in multiplayer is not documented.** No page states whether a handler runs once host-side or once per connected client, nor whether a cancelled action propagates. A proposal recorded in a handler could therefore be recorded twice. | No statement found in API docs @82e567b or KB @709608e | unstated / stable | unverified | P10 (two clients, M4 conditions) |
+
+**Consequences for #7:** GUID is the only documented object identity, so the
+board map stores GUID strings and resolves them through `getObjectFromGUID` on
+use, handling `nil`. It must re-key after a state change (OBJ-7) and cannot
+assume GUIDs survive load or copy (OBJ-5, OBJ-6). Because the docs never say
+whether events fire for scripted moves (EVT-15) or what player they carry
+(EVT-16), every scripted move needs an explicit suppression guard until P10; a
+human move is then a proposal carrying a GUID and a colour (OBJ-9). A drop
+cannot be cancelled (EVT-2, EVT-10), so cancellation is a guard only, never the
+reconciliation mechanism. `interactable = false` is the documented way to keep
+players off an object during animation (OBJ-10); `locked` semantics are
+unstated (OBJ-11).
+
