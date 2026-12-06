@@ -52,14 +52,15 @@ local Adjudicator = {}
 Adjudicator.__index = Adjudicator
 
 --- New adjudication queue. options (all required): state (a sdk/state/state
--- with transact), adapter (with apply - see the sdk/board/reconcile contract)
--- and on_revert, a function called as on_revert(guid, entity, reason) when a
--- dispute is reverted. Optional: max_pending (integer 1..500, default 50).
+-- with transact and revision), adapter (with apply - see the
+-- sdk/board/reconcile contract) and on_revert, a function called as
+-- on_revert(guid, entity, reason) when a dispute is reverted. Optional: max_pending (integer 1..500, default 50).
 -- Returns (queue) or (nil, reason).
 function M.new(options)
     options = options or {}
     local state = options.state
-    if type(state) ~= "table" or type(state.transact) ~= "function" then
+    if type(state) ~= "table" or type(state.transact) ~= "function"
+        or type(state.revision) ~= "function" then
         return nil, "state required"
     end
     local adapter = options.adapter
@@ -161,6 +162,12 @@ end
 -- success the item is removed and true is returned. When the transaction
 -- fails the item STAYS pending and (nil, tostring(reason)) is returned, so
 -- the host can still choose Revert. Unknown id -> (nil, "unknown id").
+-- The idempotency key carries the CURRENT state revision: queue ids restart
+-- at "a1" for every new queue while the state keeps remembering (and
+-- restoring) recent keys, so a bare "adjudicate:a1" would be rejected as a
+-- "duplicate" after a save/load or a rewind. The revision changes on every
+-- commit, which makes the key unique across sessions; the same id can never
+-- be accepted twice in one session because accepted items are removed.
 function Adjudicator:accept(id)
     local index = index_of(self.items, id)
     if index == 0 then return nil, "unknown id" end
@@ -172,7 +179,7 @@ function Adjudicator:accept(id)
         actor = "host",
         action = action.type,
         event_type = "adjudicated",
-        idempotency_key = "adjudicate:" .. item.id,
+        idempotency_key = "adjudicate:" .. item.id .. "@r" .. tostring(self.state:revision()),
     })
     if not ok then
         return nil, tostring(why)

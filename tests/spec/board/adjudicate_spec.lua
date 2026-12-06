@@ -79,6 +79,8 @@ describe("sdk/board/adjudicate", function()
         rejects(options, "state required")
         options = complete_options(); options.state = { transact = "x" }
         rejects(options, "state required")
+        options = complete_options(); options.state = { transact = function() end }
+        rejects(options, "state required") -- transact alone is not enough: revision is required
         options = complete_options(); options.adapter = nil
         rejects(options, "adapter must have apply")
         options = complete_options(); options.adapter = "nope"
@@ -210,6 +212,30 @@ describe("sdk/board/adjudicate", function()
         assert.equal("adjudicated", entry.type)
         local stats = env.q:stats()
         assert.same({ submitted = 1, accepted = 1, reverted = 0, pending = 0 }, stats)
+    end)
+
+    it("accepts after a save/load: idempotency keys do not collide across sessions", function()
+        local env = new_env()
+        local st = env.state
+        -- session 1: the first queue accepts its first item ("a1")
+        assert.equal("a1", env.q:submit(item()))
+        assert.equal(true, env.q:accept("a1"))
+        assert.same({ at = "field" }, st:get(ENTITY))
+
+        -- save, then load into a fresh state and a FRESH queue: its ids
+        -- restart at "a1" while the state still remembers the session-1 key
+        local st2 = assert(state_mod.restore(st:serialize()))
+        local q2 = assert(adjudicate.new({
+            state = st2,
+            adapter = fake_adapter(),
+            on_revert = function() end,
+        }))
+        assert.equal("a1", q2:submit(item({
+            action = { type = "move", entity = ENTITY, to = "elsewhere" },
+        })))
+        -- would be rejected as "duplicate" with a bare "adjudicate:a1" key
+        assert.equal(true, q2:accept("a1"))
+        assert.same({ at = "elsewhere" }, st2:get(ENTITY))
     end)
 
     it("accept applies a COPY of the submitted action", function()
