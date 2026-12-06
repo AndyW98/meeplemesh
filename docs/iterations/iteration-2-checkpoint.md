@@ -64,7 +64,7 @@ merged into the #9 branch and fully re-validated before the squash.
 | #6 Canonical state, revision, event log | `2dc4135` | state/revision/RNG/event-log specs incl. privacy negative controls and restore-option regressions (mocked); new modules 97.8–100% covered | n/a (no TTS glue yet) |
 | #7 Board mapping and reconciliation | `3d6aa38` | 37 board specs; deliberate-bug checks for seven guards (mocked); 99–100% covered | probe P10 **blocked** |
 | #8 Save/restore, secret-safe persistence | `051d3da` | persist, Global save/load integration and redaction-boundary specs (mocked); 100% line coverage of the touched modules | save/load in TTS **blocked** |
-| #9 Rulebook ingestion, manual adjudication | PR #47 (`2aed8c9`) | adjudication, prompt-excerpt and 25 rules-client specs (mocked); Go Connector rulebook tests against in-memory uploads; mutation checks listed in PR #47 | panel, C-10, T-10 **blocked** |
+| #9 Rulebook ingestion, manual adjudication | PR #47 (`2aed8c9`) | adjudication, prompt-excerpt and 25 rules-client specs (mocked); Go rulebook tests (parsing, search ranking and byte/hit limits, save/load/delete); mutation checks listed in PR #47 | panel, C-10, T-10 **blocked** |
 | #45 Licence notices | PR #46 (`6206a8c`) | notices generator tests; real 6-target release build passed the inspector; tampered archive without notices rejected | n/a (release tooling) |
 
 ## Test evidence (actual runs)
