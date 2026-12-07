@@ -5,6 +5,7 @@ package connector
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net"
@@ -723,7 +724,7 @@ func TestRulesUploadSearchAndForget(t *testing.T) {
 	dir := t.TempDir()
 	f := rulesFixture(t, dir)
 	token, page := pageToken(t, f)
-	for _, want := range []string{"No rulebook loaded.", `action="/settings/rules"`, `accept=".txt,.md,text/plain,text/markdown"`} {
+	for _, want := range []string{"No rulebook loaded.", `action="/settings/rules"`, `accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("page lacks %q", want)
 		}
@@ -832,6 +833,14 @@ func TestRulesUploadRefusals(t *testing.T) {
 		{"bad token", "Core Rules.md", "bad_token", []byte(testRulebook), strings.Repeat("0", len(token))},
 		{"missing token", "Core Rules.md", "bad_token", []byte(testRulebook), ""},
 		{"too large", "big.md", "e_rules_size", bytes.Repeat([]byte("a"), MaxRulebookBytes+1), token},
+		{"text over 2 MiB but under the PDF limit", "big.md", "e_rules_size", bytes.Repeat([]byte("a"), MaxPDFBytes-1024), token},
+		{"over the PDF limit", "big.pdf", "e_rules_size", append(buildPDF(testPDFPages, ""), make([]byte, MaxPDFBytes)...), token},
+		{"PDF with too many pages", "many.pdf", "e_pdf_pages", buildPDF(make([][]string, MaxPDFPages+1), ""), token},
+		{"broken PDF", "broken.pdf", "e_pdf_broken", []byte("%PDF-1.4\nnot really\n"), token},
+		{"scanned PDF", "scan.pdf", "e_pdf_no_text", buildPDF([][]string{{}}, ""), token},
+		{"encrypted PDF", "locked.pdf", "e_pdf_locked", buildPDF(testPDFPages,
+			"/Encrypt 8 0 R /ID [(0123456789abcdef) (0123456789abcdef)] ",
+			"<< /Filter /Standard /V 1 /R 2 /Length 40 /P -4 /O ("+strings.Repeat("A", 32)+") /U ("+strings.Repeat("A", 32)+") >>"), token},
 		{"binary", "bin.md", "e_rules_text", []byte("# H\n\xff\xfe\n"), token},
 		{"empty file", "empty.md", "e_rules_empty", nil, token},
 		{"no file part", "", "e_rules_empty", nil, token},
@@ -855,7 +864,11 @@ func TestRulesUploadRefusals(t *testing.T) {
 	if !strings.Contains(logged, "rulebook upload refused: bad token") {
 		t.Fatalf("bad token not logged:\n%s", logged)
 	}
-	for _, leak := range []string{"shuffle", "bridge", "big.md", "bin.md", "empty.md", "Core Rules"} {
+	if !strings.Contains(logged, "rulebook upload refused: PDF e_pdf_locked") {
+		t.Fatalf("PDF refusal code not logged:\n%s", logged)
+	}
+	for _, leak := range []string{"shuffle", "bridge", "Bridge", "Shuffle", "big.md", "bin.md", "empty.md", "Core Rules",
+		".pdf", "not really", "encrypt", "malformed", "startxref"} {
 		if strings.Contains(logged, leak) {
 			t.Fatalf("log leaks %q:\n%s", leak, logged)
 		}
@@ -915,5 +928,74 @@ func TestRulesRoutesAreGuarded(t *testing.T) {
 	r.RemoteAddr = "10.0.0.1:1"
 	if w := serve(f, r); w.Code != http.StatusForbidden {
 		t.Fatalf("non-loopback forget: %d", w.Code)
+	}
+}
+
+// A PDF upload goes through the text path: only the extracted text is stored, the
+// display name is the PDF's file name, and the log carries numbers only.
+func TestRulesUploadPDF(t *testing.T) {
+	dir := t.TempDir()
+	f := rulesFixture(t, dir)
+	token, _ := pageToken(t, f)
+	pdfBytes := buildPDF(testPDFPages, "")
+	resp := postMultipart(t, f, "/settings/rules", token, "Bridge Rules.pdf", pdfBytes)
+	if loc := resp.Header.Get("Location"); loc != "/?n=rules_saved" {
+		t.Fatalf("upload location %q", loc)
+	}
+	want, err := ExtractPDFText(pdfBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := os.ReadFile(filepath.Join(dir, RulebookFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(stored, want) || IsPDF(stored) {
+		t.Fatalf("stored %q, want the extracted text %q", stored, want)
+	}
+	m := getRulesStatus(t, f)
+	if !m.Loaded || m.Name != "Bridge Rules.pdf" || m.Bytes != len(want) || m.Sections < 1 {
+		t.Fatalf("status %+v", m)
+	}
+	w := f.request("GET", "/meeplemesh/rules/search?q=bridge+card", "", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Place the bridge card") {
+		t.Fatalf("search %d %s", w.Code, w.Body.String())
+	}
+	// A new server on the same folder loads the stored text, not a PDF.
+	if m2 := getRulesStatus(t, rulesFixture(t, dir)); m2 != m {
+		t.Fatalf("reloaded %+v, want %+v", m2, m)
+	}
+	// A file named .pdf that holds text is sniffed as text (bytes decide, not names).
+	resp = postMultipart(t, f, "/settings/rules", token, "notes.pdf", []byte(testRulebook))
+	if loc := resp.Header.Get("Location"); loc != "/?n=rules_saved" {
+		t.Fatalf("text named .pdf: location %q", loc)
+	}
+	logged := f.logBuf.String()
+	if !strings.Contains(logged, "rulebook saved: ") || !strings.Contains(logged, "bytes (from a PDF)") {
+		t.Fatalf("log lacks the expected lines:\n%s", logged)
+	}
+	for _, leak := range []string{"Bridge", "bridge", "Shuffle", "shuffle", ".pdf", "notes", dir} {
+		if strings.Contains(logged, leak) {
+			t.Fatalf("log leaks %q:\n%s", leak, logged)
+		}
+	}
+}
+
+// Every PDF error maps to a notice the page knows; unknown errors are "broken".
+func TestPDFNoticeCodes(t *testing.T) {
+	cases := map[error]string{
+		nil: "", ErrPDFTooLarge: "e_rules_size", ErrPDFTooManyPages: "e_pdf_pages",
+		ErrPDFTextTooLarge: "e_pdf_text", ErrPDFEncrypted: "e_pdf_locked", ErrPDFMalformed: "e_pdf_broken",
+		ErrPDFNoText: "e_pdf_no_text", ErrPDFTimeout: "e_pdf_slow", ErrPDFBusy: "e_pdf_busy",
+		errors.New("other"): "e_pdf_broken",
+	}
+	for err, want := range cases {
+		got := pdfNotice(err)
+		if got != want {
+			t.Fatalf("pdfNotice(%v) = %q, want %q", err, got, want)
+		}
+		if got != "" && notices[got] == "" {
+			t.Fatalf("notice %q has no text", got)
+		}
 	}
 }
