@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.3.0](https://github.com/AndyW98/meeplemesh/compare/v1.2.0...v1.3.0) (2026-12-07)
+
+### Features
+
+* **ui:** explain TTS's Network access prompt while a request waits ([a266ec0](https://github.com/AndyW98/meeplemesh/commit/a266ec00327c76fb95c574ff0f61f8555654cee6)), closes [#58](https://github.com/AndyW98/meeplemesh/issues/58) [#57](https://github.com/AndyW98/meeplemesh/issues/57) [#58](https://github.com/AndyW98/meeplemesh/issues/58) [#58](https://github.com/AndyW98/meeplemesh/issues/58)
+
+### Bug fixes
+
+* **connector:** check the OpenRouter key with GET /key ([60642d7](https://github.com/AndyW98/meeplemesh/commit/60642d7bbceae48c1d95d89ac7b14d3c035a62c4))
+* **connector:** keep the Origin header on the settings page's own forms ([e8f2727](https://github.com/AndyW98/meeplemesh/commit/e8f2727ff8887913a08e30240f5cc474404aa91b))
+* **sdk:** accept userdata TTS API values ([f207330](https://github.com/AndyW98/meeplemesh/commit/f207330a73984188f804ac16d55f406c27718669))
+* **tictactoe:** name the next AI action in the game status ([7bbe481](https://github.com/AndyW98/meeplemesh/commit/7bbe481135f8629da3902df3eaaa58cd0f292360)), closes [#57](https://github.com/AndyW98/meeplemesh/issues/57) [#57](https://github.com/AndyW98/meeplemesh/issues/57)
+* **tools:** replace TTS's stock new-table Global script without --allow-replace ([43c9193](https://github.com/AndyW98/meeplemesh/commit/43c919373c6f9ad6ea9350b57deac00a96040c97))
+* **ui:** give the setup guide the polished panel look ([3b71209](https://github.com/AndyW98/meeplemesh/commit/3b71209f9a4c111a9083d4c6af781dc998a1f833))
+* **ui:** keep panel rows at their set height ([ae2cba9](https://github.com/AndyW98/meeplemesh/commit/ae2cba902025ea13d24a242583de8d1eacd002ef))
+* **ui:** label host-panel buttons with the text attribute ([385f1f2](https://github.com/AndyW98/meeplemesh/commit/385f1f2527bd187a8b9caec901783ddfd07b095f)), closes [#56](https://github.com/AndyW98/meeplemesh/issues/56) [#56](https://github.com/AndyW98/meeplemesh/issues/56)
+* **ui:** point the network hint at TTS's shield icon ([2b0ad87](https://github.com/AndyW98/meeplemesh/commit/2b0ad874e4a6f6897b5718f005ad9e22ed481758)), closes [#58](https://github.com/AndyW98/meeplemesh/issues/58)
+* **ui:** polish the host panel layout and look ([ccba5f8](https://github.com/AndyW98/meeplemesh/commit/ccba5f8e7e7106aaed31da265472af63a75717cd))
+* **ui:** size the seat list for four rows ([2d4614e](https://github.com/AndyW98/meeplemesh/commit/2d4614e7db19c3660b4fb5cb3794ed01974676b4))
+* **updates:** accept userdata WebRequest values in the update checker ([b3610a5](https://github.com/AndyW98/meeplemesh/commit/b3610a5b713384eb6502f69378a10bbdbc10e1d5))
+
 ## [1.2.0](https://github.com/AndyW98/meeplemesh/compare/v1.1.0...v1.2.0) (2026-12-06)
 
 ### Features
