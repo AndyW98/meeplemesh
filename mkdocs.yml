@@ -54,6 +54,7 @@ nav:
       - Updating: user-guide/updating.md
       - Troubleshooting: user-guide/troubleshooting.md
   - Developer guide:
+      - Product intent: PRODUCT_INTENT.md
       - Architecture: ARCHITECTURE.md
       - Building: developer/building.md
       - Testing: TESTING.md
