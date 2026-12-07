@@ -257,7 +257,7 @@ function M.validate_connection(config)
     elseif config.mode == "local" and not is_loopback(parts.host) then
         warnings.base_url = "Not on this computer: requests leave your machine"
     elseif config.mode == "custom" and parts.scheme == "http" and not is_loopback(parts.host) then
-        warnings.base_url = "Plain http to another machine is not encrypted"
+        warnings.base_url = "Plain http to another machine is not encrypted: an API key is never sent there"
     end
     if parts and parts.scheme == "http" and is_loopback(parts.host) then
         -- Audit D9: plain-HTTP loopback from TTS is untested until probe P04.
@@ -266,6 +266,15 @@ function M.validate_connection(config)
     errors.model = check_model(config.model, true)
     errors.timeout_s = check_timeout(config.timeout_s, false)
     return errors, warnings
+end
+
+--- May an API key be sent to `url`? Only over https, or to this computer
+-- (audit SA-6): a key sent over plain http to another machine can be read by
+-- anyone on the network path.
+function M.key_allowed(url)
+    local parts = M.parse_url(url)
+    if not parts then return false end
+    return parts.scheme == "https" or is_loopback(parts.host)
 end
 
 --- Validate one seat. Returns errors keyed by "kind", "model", "budget",

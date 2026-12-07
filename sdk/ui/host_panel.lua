@@ -230,10 +230,10 @@ end
 
 --- The config a provider request should use, for `seat` or the default.
 -- Adds the in-memory key only in custom mode (local: no key; connector:
--- the Connector holds the key).
+-- the Connector holds the key), and only to an https or loopback URL.
 function Controller:request_config(seat)
     local cfg = host_config.effective(self.config, seat)
-    if self.config.mode == "custom" and secrets[self] then
+    if self.config.mode == "custom" and secrets[self] and host_config.key_allowed(cfg.base_url) then
         cfg.api_key = secrets[self]
     end
     return cfg

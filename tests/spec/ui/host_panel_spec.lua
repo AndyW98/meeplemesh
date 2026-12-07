@@ -391,6 +391,29 @@ describe("sdk.ui.host_panel", function()
             assert.is_nil(panel:request_config().api_key)
         end)
 
+        it("sends the key only over https or to this computer (audit SA-6)", function()
+            local panel = new_panel({ allow_key_entry = true })
+            panel:on_click(HOST, IDS.mode)
+            panel:on_click(HOST, IDS.mode) -- custom
+            panel:on_end_edit(HOST, "m", IDS.model)
+            panel:on_key_end_edit(HOST, SECRET, IDS.key)
+            local cases = {
+                ["https://api.example.com/v1"] = true,
+                ["http://127.0.0.1:8080/v1"] = true,
+                ["http://localhost:1234/v1"] = true,
+                ["http://api.example.com/v1"] = false,
+                ["http://192.168.1.20:8080/v1"] = false,
+                ["HTTP://api.example.com/v1"] = false,
+            }
+            for url, sent in pairs(cases) do
+                panel:on_end_edit(HOST, url, IDS.base_url)
+                assert.equal(sent and SECRET or nil, panel:request_config("Red").api_key, url)
+            end
+            local _, warnings = host_config.validate_connection({ mode = "custom",
+                base_url = "http://api.example.com/v1", model = "m", timeout_s = 60 })
+            assert.truthy(warnings.base_url:find("never sent", 1, true))
+        end)
+
         it("leaks_key reports whether text contains the in-memory key, never the key", function()
             local panel = new_panel({ allow_key_entry = true })
             assert.is_false(panel:leaks_key("x " .. SECRET .. " y")) -- no key yet
