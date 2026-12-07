@@ -18,6 +18,7 @@
 --   * model output is validated as data and never executed.
 
 local errors = require("sdk.providers.errors")
+local tts_api = require("sdk.tts_api")
 local openai = require("sdk.providers.openai")
 local webrequest_transport = require("sdk.providers.webrequest_transport")
 
@@ -60,13 +61,14 @@ end
 local function now()
     if clock then return clock() end
     local time = rawget(_G, "Time")
-    if type(time) == "table" and type(time.time) == "number" then return time.time end
+    local seconds = tts_api.field(time, "time") -- Time is userdata in TTS
+    if type(seconds) == "number" then return seconds end
     return os.time()
 end
 
 local function wait_api()
     local wait = rawget(_G, "Wait")
-    if type(wait) == "table" and type(wait.time) == "function" then return wait end
+    if type(tts_api.field(wait, "time")) == "function" then return wait end -- userdata in TTS
     return nil
 end
 

@@ -215,6 +215,51 @@ func TestCheckResults(t *testing.T) {
 	}
 }
 
+// MOCK: OpenRouter serves its model list without a key, so the check must ask GET /key.
+func TestOpenRouterCheckVerifiesTheKey(t *testing.T) {
+	keyStatus := 401
+	f := newFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/key" {
+			w.WriteHeader(keyStatus)
+			_, _ = io.WriteString(w, `{"data":{"label":"x"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[{"id":"b"},{"id":"a"}]}`)
+	}, true)
+	_ = f.keys.Set("openrouter", testKey)
+	check := func(provider string) map[string]string {
+		w := f.request("GET", "/meeplemesh/check?fresh=1&provider="+provider, "", nil)
+		var m map[string]string
+		_ = json.Unmarshal(w.Body.Bytes(), &m)
+		return m
+	}
+	if m := check("openrouter"); m["result"] != "key_rejected" {
+		t.Fatalf("bad key: %v", m)
+	}
+	req, _ := f.rec.last()
+	if req.URL.Path != "/v1/key" || req.Header.Get("Authorization") != "Bearer "+testKey {
+		t.Fatalf("key check request %s", req.URL.Path)
+	}
+	keyStatus = 200
+	if m := check("openrouter"); m["result"] != "ok" {
+		t.Fatalf("good key: %v", m)
+	}
+	if req, _ := f.rec.last(); req.URL.Path != "/v1/models" {
+		t.Fatalf("models not listed after the key check: %s", req.URL.Path)
+	}
+	keyStatus = 404 // endpoint moved: fall back to the model list
+	if m := check("openrouter"); m["result"] != "ok" {
+		t.Fatalf("fallback: %v", m)
+	}
+	n := f.rec.count()
+	if m := check("openai"); m["result"] != "ok" {
+		t.Fatalf("openai: %v", m)
+	}
+	if req, _ := f.rec.last(); f.rec.count() != n+1 || req.URL.Path != "/v1/models" {
+		t.Fatalf("openai should list models only, last %s", req.URL.Path)
+	}
+}
+
 func TestModelsList(t *testing.T) {
 	f := newFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":[{"id":"b"},{"id":"a"},{"id":"bad\u0001"},{"id":"a"},{"id":""}]}`)
@@ -257,6 +302,26 @@ func postForm(f *fixture, path string, form url.Values, origin string) *http.Res
 		r.Header.Set("Origin", origin)
 	}
 	return serve(f, r).Result()
+}
+
+// Browsers send "Origin: null" on form POSTs when the page's referrer policy is
+// "no-referrer" (Fetch standard, "append a request Origin header"), and the guard
+// rightly refuses a null origin. So the settings page must use a policy that keeps
+// the origin on same-origin requests, or its own forms are refused (found in TTS
+// testing, Connector 1.2.0).
+func TestReferrerPolicyKeepsOriginOnOwnFormPosts(t *testing.T) {
+	f := newFixture(t, nil, false)
+	for _, path := range []string{"/", "/meeplemesh/status"} {
+		if got := f.request("GET", path, "", nil).Header().Get("Referrer-Policy"); got != "same-origin" {
+			t.Fatalf("%s: Referrer-Policy %q, want same-origin", path, got)
+		}
+	}
+	// A null origin (sandboxed frames, data: pages) stays refused.
+	token, _ := pageToken(t, f)
+	form := url.Values{"provider": {"openai"}, "api_key": {testKey}, "token": {token}}
+	if code := postForm(f, "/settings/save", form, "null").StatusCode; code != 403 {
+		t.Fatalf("null origin: %d", code)
+	}
 }
 
 func TestSettingsPageSavesKeyWithCSRFToken(t *testing.T) {

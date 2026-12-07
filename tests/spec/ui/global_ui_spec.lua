@@ -70,11 +70,11 @@ describe("mod/global.lua host panel wiring", function()
         assert.same({}, env.broadcast)
         assert.equal("false", ui.attributes.mm_panel.active)
         assert.equal("MeepleMesh 0.0.0-dev (dev)", ui.values.mm_version)
-        assert.equal("Human", ui.values.mm_seat_White_kind)
-        assert.equal("Human", ui.values.mm_seat_Red_kind)
+        assert.equal("Human", (ui.attributes.mm_seat_White_kind or {}).text)
+        assert.equal("Human", (ui.attributes.mm_seat_Red_kind or {}).text)
         -- #10: the seat list comes from the adapter (X = White, O = Red); the
         -- other colours' rows are hidden and never rendered.
-        assert.is_nil(ui.values.mm_seat_Blue_kind)
+        assert.is_nil((ui.attributes.mm_seat_Blue_kind or {}).text)
         assert.equal("false", ui.attributes.mm_seat_Blue.active)
         assert.equal("true", ui.attributes.mm_seat_White.active)
     end)
@@ -117,6 +117,59 @@ describe("mod/global.lua host panel wiring", function()
         assert.truthy(tostring(ui.values.mm_test_status):find("^Connected to m"))
     end)
 
+    -- #56: in TTS (v20.0.2 beta) UI.setValue changes a Text element's text
+    -- but leaves a Button's label at its XML text, so the seat buttons read
+    -- "Empty" while the seats were AI. Labels must use the "text" attribute.
+    it("labels buttons with the text attribute, never UI.setValue (#56)", function()
+        local fh = assert(io.open("mod/global.xml", "r"))
+        local xml = fh:read("*a")
+        fh:close()
+        local buttons = {}
+        for id in xml:gmatch('<Button id="([^"]+)"') do buttons[id] = true end
+        assert.is_true(buttons.mm_seat_White_kind and buttons.mm_ttt_ai and buttons.mm_mode)
+        local function no_button_set_value()
+            for _, c in ipairs(ui.calls) do
+                assert.is_false(c.fn == "setValue" and buttons[c.id] == true,
+                    "UI.setValue on Button " .. tostring(c.id) .. " does not relabel it in TTS")
+            end
+        end
+        local function label(id) return (ui.attributes[id] or {}).text end
+
+        ui.players = { host }
+        load_global()
+        onLoad("")
+        mmUiClick(host, "-1", "mm_mode") -- on panel open, everything is labelled
+        mmUiClick(host, "-1", "mm_toggle")
+        assert.equal("Human", label("mm_seat_White_kind"))
+        assert.equal("Empty", label("mm_seat_Red_kind"))
+        assert.equal("Medium", label("mm_seat_Red_budget"))
+        mmUiClick(host, "-1", "mm_seat_White_kind") -- human -> ai (host now sits at an AI seat)
+        assert.equal("AI", label("mm_seat_White_kind"))
+        assert.equal("Conflict: Host is sitting at this AI seat", ui.values.mm_seat_White_info)
+        mmUiClick(host, "-1", "mm_seat_Red_kind") -- empty -> human
+        assert.equal("Human", label("mm_seat_Red_kind"))
+        mmUiClick(host, "-1", "mm_seat_Red_kind") -- human -> ai
+        assert.equal("AI", label("mm_seat_Red_kind"))
+        assert.equal("AI", ui.values.mm_seat_Red_info)
+        mmUiClick(host, "-1", "mm_seat_Red_budget")
+        assert.equal("High", label("mm_seat_Red_budget"))
+        assert.equal("Start AI", label("mm_ttt_ai"))
+        no_button_set_value()
+
+        local state = onSave()
+        tts_ui.uninstall()
+        ui = tts_ui.install()
+        ui.players = { host }
+        reset_modules()
+        load_global()
+        onLoad(state)
+        assert.equal("AI", label("mm_seat_White_kind"))
+        assert.equal("AI", label("mm_seat_Red_kind"))
+        assert.equal("High", label("mm_seat_Red_budget"))
+        assert.equal("Start AI", label("mm_ttt_ai"))
+        no_button_set_value()
+    end)
+
     it("persists non-secret settings through onSave/onLoad as small JSON", function()
         load_global()
         onLoad("")
@@ -143,7 +196,7 @@ describe("mod/global.lua host panel wiring", function()
         onLoad(state)
         assert.equal("cloud-model", ui.attributes.mm_model.text)
         assert.equal("45", ui.attributes.mm_timeout.text)
-        assert.equal("AI", ui.values.mm_seat_Red_kind)
+        assert.equal("AI", (ui.attributes.mm_seat_Red_kind or {}).text)
         assert.equal("90", ui.attributes.mm_seat_Red_timeout.text)
         assert.equal(state, onSave())
     end)
@@ -190,7 +243,7 @@ describe("mod/global.lua host panel wiring", function()
         end
         assert.is_true(warned, "no corrupt-save warning printed")
         onLoad('{"other":1}')
-        assert.equal("Empty", ui.values.mm_seat_Red_kind)
+        assert.equal("Empty", (ui.attributes.mm_seat_Red_kind or {}).text)
         assert.equal(3, #env.printed) -- the foreign save is ignored silently
     end)
 

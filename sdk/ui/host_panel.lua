@@ -19,6 +19,7 @@
 -- can update the connection settings with controller:update_connection().
 
 local host_config = require("sdk.ui.host_config")
+local tts_api = require("sdk.tts_api")
 local seats = require("sdk.ui.seats")
 
 local M = {}
@@ -46,6 +47,7 @@ M.IDS = {
     key_warning = "mm_key_warning",
     test = "mm_test",
     test_status = "mm_test_status",
+    test_hint = "mm_test_hint",
     start_status = "mm_start_status",
 }
 
@@ -74,7 +76,7 @@ M.KEY_WARNING_ENABLED = "Warning: this field is NOT masked. The key is kept in m
 
 M.CLASS_HINTS = {
     invalid_config = "Check the settings above.",
-    network = "Is the server running and the URL right?",
+    network = "Is the server running and the URL right? Check TTS's network access (shield icon, bottom left).",
     timeout = "No answer in time. Try a longer timeout.",
     auth = "The endpoint rejected the credentials.",
     rate_limit = "Rate limited by the provider. Wait and retry.",
@@ -86,12 +88,36 @@ M.CLASS_HINTS = {
 
 local MAX_STATUS = 200
 
+--- "host:port" of an http(s) URL, for telling the host which address TTS
+-- asks about (the port defaults to 80/443). nil if the URL has no host.
+function M.endpoint_label(url)
+    if type(url) ~= "string" then return nil end
+    local scheme, authority = url:match("^(%a[%w+.-]*)://([^/?#]+)")
+    if not authority then return nil end
+    authority = authority:gsub("^.*@", "") -- never show user:password@
+    if authority == "" then return nil end
+    if authority:match(":%d+$") then return authority end
+    local port = scheme:lower() == "https" and "443" or "80"
+    return authority .. ":" .. port
+end
+
+--- Hint shown while a connection test is pending (#58). TTS (v20.0.2 beta)
+-- can hold a script's web request until the host answers its "Network
+-- access" prompt (opened from a shield icon at the bottom left), and the Lua API exposes no state for that wait
+-- (WebRequest has only is_done / is_error / error; audit WR-22), so the
+-- hint is conditional.
+function M.network_hint(label)
+    local where = label or "this address"
+    return "Still waiting? Tabletop Simulator may be asking for network access: click the shield icon at "
+        .. "the bottom left of the screen and allow " .. where .. ". The test goes on once you answer."
+end
+
 -- Secrets live here, keyed weakly by controller, so they are not reachable
 -- by walking or serializing the controller table.
 local secrets = setmetatable({}, { __mode = "k" })
 
 local function is_host(player)
-    return type(player) == "table" and player.host == true
+    return tts_api.field(player, "host") == true -- players are userdata in TTS
 end
 
 local function bool(v) return v and "true" or "false" end
@@ -446,12 +472,14 @@ end
 
 --- Desired state of every element: { [id] = { [attr] = string } }.
 -- attr "value" means element text (UI.setValue); others are attributes.
+-- Button labels use the "text" attribute: in TTS UI.setValue does not
+-- relabel a Button (audit UI-15, #56).
 function Controller:desired()
     local IDS, cfg, d = M.IDS, self.config, {}
     set(d, IDS.panel, "active", bool(self.panel_open))
     set(d, IDS.version, "value", self.version and self.version.describe() or "")
 
-    set(d, IDS.mode, "value", host_config.MODE_LABELS[cfg.mode] or "?")
+    set(d, IDS.mode, "text", host_config.MODE_LABELS[cfg.mode] or "?")
     local hints = {
         ["local"] = "Runs a model server on this computer, e.g. Ollama or LM Studio. No key needed.",
         connector = "Your provider key stays in the MeepleMesh Connector on this computer, never in TTS.",
@@ -460,7 +488,7 @@ function Controller:desired()
     set(d, IDS.mode_hint, "value", hints[cfg.mode] or "")
     set(d, IDS.preset_row, "active", bool(cfg.mode == "local"))
     local preset = host_config.local_preset(cfg.preset)
-    set(d, IDS.preset, "value", preset and preset.label or "Other local URL")
+    set(d, IDS.preset, "text", preset and preset.label or "Other local URL")
     -- Reserved for #37's guided Connector setup; shown in connector mode.
     set(d, IDS.connect_slot, "active", bool(cfg.mode == "connector"))
 
@@ -482,17 +510,20 @@ function Controller:desired()
     set(d, IDS.test, "interactable", bool(self.test.state ~= "testing"))
     set(d, IDS.test_status, "value", self.test.text)
     set(d, IDS.test_status, "color", M.COLORS[self.test.level] or M.COLORS.info)
+    local testing = self.test.state == "testing"
+    set(d, IDS.test_hint, "active", bool(testing))
+    set(d, IDS.test_hint, "value", testing and M.network_hint(M.endpoint_label(cfg.base_url)) or "")
 
     for _, name in ipairs(self.seat_list) do
         local ids, seat = M.seat_ids(name), cfg.seats[name]
         local seat_errors = host_config.validate_seat(seat, self.occupied[name])
         set(d, ids.row, "active", "true")
         set(d, ids.label, "value", name)
-        set(d, ids.kind, "value", host_config.SEAT_KIND_LABELS[seat.kind] or "?")
+        set(d, ids.kind, "text", host_config.SEAT_KIND_LABELS[seat.kind] or "?")
         local ai = seat.kind == "ai"
         set(d, ids.model, "text", seat.model or "")
         set(d, ids.model, "interactable", bool(ai))
-        set(d, ids.budget, "value", host_config.BUDGET_LABELS[seat.budget] or "?")
+        set(d, ids.budget, "text", host_config.BUDGET_LABELS[seat.budget] or "?")
         set(d, ids.budget, "interactable", bool(ai))
         set(d, ids.timeout, "text", timeout_text(seat.timeout_s))
         set(d, ids.timeout, "interactable", bool(ai))

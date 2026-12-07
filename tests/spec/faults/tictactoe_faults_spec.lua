@@ -275,7 +275,7 @@ describe("fault injection: tic-tac-toe through mod/global.lua (mocked)", functio
             s.advance(0)
             assert.equal(1, s.model.release())
             assert.same(before, fh.canon())
-            assert.equal("Start AI", s.ui.values.mm_ttt_ai)
+            assert.equal("Start AI", s.ui.attributes.mm_ttt_ai.text)
             s.click("mm_ttt_ai")
             assert.equal(1, fh.count(fh.board(s), "O"))
             fh.play_out(s)
@@ -336,7 +336,7 @@ describe("fault injection: tic-tac-toe through mod/global.lua (mocked)", functio
             open_centre()
             local before = fh.canon()
             s.click("mm_ttt_ai") -- Pause AI
-            assert.equal("Start AI", s.ui.values.mm_ttt_ai)
+            assert.equal("Start AI", s.ui.attributes.mm_ttt_ai.text)
             assert.is_true(s.model.handles[1].cancelled)
             assert.equal(1, s.model.release())
             assert.same(before, fh.canon())

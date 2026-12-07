@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/tls"
@@ -213,7 +214,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Referrer-Policy", "no-referrer")
+		// Not "no-referrer": with it, browsers send "Origin: null" on the settings
+		// page's own form POSTs and the Origin check below refuses them. "same-origin"
+		// still sends no referrer to any other site.
+		h.Set("Referrer-Policy", "same-origin")
 		if !IsLoopback(r.RemoteAddr) {
 			writeError(w, http.StatusForbidden, "not_loopback", "The MeepleMesh Connector only accepts connections from this computer.")
 			return
@@ -461,29 +465,20 @@ func (s *Server) checkProvider(r *http.Request, id string, fresh bool) (string, 
 	}
 	ctx, cancel := contextWithTimeout(r, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.upstreamBase(set, id)+"/models", nil)
-	if err != nil {
-		return id, upstreamCheck{Result: "provider_error", Message: "The provider address is not valid."}
-	}
-	s.setUpstreamHeaders(req, def, key)
-	resp, err := s.client.Do(req)
+	base := s.upstreamBase(set, id)
 	var res upstreamCheck
-	switch {
-	case err != nil && isTimeout(err):
-		res = upstreamCheck{Result: "timeout", Message: def.Label + " did not answer in time."}
-	case err != nil:
-		res = upstreamCheck{Result: "unreachable", Message: "The Connector could not reach " + def.Label + ". Check your internet connection."}
-	default:
-		body, _ := readLimited(resp, MaxUpstreamBody)
-		switch {
-		case resp.StatusCode == 401 || resp.StatusCode == 403:
-			res = upstreamCheck{Result: "key_rejected", Message: def.Label + " rejected the API key saved in the Connector."}
-		case resp.StatusCode >= 200 && resp.StatusCode < 300:
-			res = upstreamCheck{Result: "ok", Message: "Connected to " + def.Label + ".", Models: parseModelIDs(body)}
-		case resp.StatusCode == 404 || resp.StatusCode == 405:
-			res = upstreamCheck{Result: "unverified", Message: def.Label + " does not list its models, so the key could not be checked in advance."}
-		default:
-			res = upstreamCheck{Result: "provider_error", Message: def.Label + " answered with HTTP " + strconv.Itoa(resp.StatusCode) + "."}
+	if path := keyCheckPaths[id]; path != "" {
+		// A 404 or 405 here means the provider moved the endpoint: fall back to the model list.
+		res, _ = s.upstreamGet(ctx, base+path, def, key)
+		if res.Result == "ok" || res.Result == "unverified" {
+			res = upstreamCheck{}
+		}
+	}
+	if res.Result == "" {
+		var body []byte
+		res, body = s.upstreamGet(ctx, base+"/models", def, key)
+		if res.Result == "ok" {
+			res.Models = parseModelIDs(body)
 		}
 	}
 	switch res.Result {
@@ -497,6 +492,40 @@ func (s *Server) checkProvider(r *http.Request, id string, fresh bool) (string, 
 	s.mu.Unlock()
 	s.log.Printf("check provider=%s result=%s", id, res.Result)
 	return id, res
+}
+
+// keyCheckPaths names, per provider, an endpoint that refuses a bad key. OpenRouter
+// serves its model list without a key (authentication "Optional" in its API
+// reference), so a successful /models call there says nothing about the key;
+// GET /key needs one and answers 401 to a bad one.
+var keyCheckPaths = map[string]string{"openrouter": "/key"}
+
+// upstreamGet makes one authenticated GET to the provider and sorts the answer into
+// a check result. On a 2xx answer the result is "ok" and the body is returned.
+func (s *Server) upstreamGet(ctx context.Context, target string, def ProviderDef, key string) (upstreamCheck, []byte) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return upstreamCheck{Result: "provider_error", Message: "The provider address is not valid."}, nil
+	}
+	s.setUpstreamHeaders(req, def, key)
+	resp, err := s.client.Do(req)
+	if err != nil && isTimeout(err) {
+		return upstreamCheck{Result: "timeout", Message: def.Label + " did not answer in time."}, nil
+	}
+	if err != nil {
+		return upstreamCheck{Result: "unreachable", Message: "The Connector could not reach " + def.Label + ". Check your internet connection."}, nil
+	}
+	body, _ := readLimited(resp, MaxUpstreamBody)
+	switch {
+	case resp.StatusCode == 401 || resp.StatusCode == 403:
+		return upstreamCheck{Result: "key_rejected", Message: def.Label + " rejected the API key saved in the Connector."}, nil
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		return upstreamCheck{Result: "ok", Message: "Connected to " + def.Label + "."}, body
+	case resp.StatusCode == 404 || resp.StatusCode == 405:
+		return upstreamCheck{Result: "unverified", Message: def.Label + " does not list its models, so the key could not be checked in advance."}, nil
+	default:
+		return upstreamCheck{Result: "provider_error", Message: def.Label + " answered with HTTP " + strconv.Itoa(resp.StatusCode) + "."}, nil
+	}
 }
 
 func (s *Server) handleCheck(w http.ResponseWriter, r *http.Request) {

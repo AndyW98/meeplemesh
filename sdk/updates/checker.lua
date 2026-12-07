@@ -23,6 +23,7 @@
 local version = require("sdk.version")
 local github = require("sdk.updates.github")
 local workshop = require("sdk.updates.workshop")
+local tts_api = require("sdk.tts_api")
 
 local M = {}
 
@@ -175,10 +176,14 @@ end
 local function start_request(self, url, callback)
     local web = self.web or WebRequest
     local ok, req
-    if type(web.custom) == "function" then
-        ok, req = pcall(web.custom, url, "GET", true, nil, github.HEADERS, callback)
+    -- WebRequest is userdata in TTS (sdk/tts_api.lua); field() never raises.
+    local custom, get = tts_api.field(web, "custom"), tts_api.field(web, "get")
+    if type(custom) == "function" then
+        ok, req = pcall(custom, url, "GET", true, nil, github.HEADERS, callback)
+    elseif type(get) == "function" then
+        ok, req = pcall(get, url, callback)
     else
-        ok, req = pcall(web.get, url, callback)
+        return nil
     end
     if not ok then return nil end
     return req or true
