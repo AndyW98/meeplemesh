@@ -213,7 +213,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Referrer-Policy", "no-referrer")
+		// Not "no-referrer": with it, browsers send "Origin: null" on the settings
+		// page's own form POSTs and the Origin check below refuses them. "same-origin"
+		// still sends no referrer to any other site.
+		h.Set("Referrer-Policy", "same-origin")
 		if !IsLoopback(r.RemoteAddr) {
 			writeError(w, http.StatusForbidden, "not_loopback", "The MeepleMesh Connector only accepts connections from this computer.")
 			return
