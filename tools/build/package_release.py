@@ -50,6 +50,18 @@ def render_install_notes(version, channel, files):
             .replace("@FILE_TABLE@", rows))
 
 
+# What each target's script is for, in the install notes' file table.
+TARGET_DESCRIPTIONS = {
+    "global": "TTS Global script for games built for MeepleMesh (paste into the Global tab, section 3)",
+    "controller": "TTS object script of the MeepleMesh controller, for an existing mod "
+                  "(paste into one object's script, section 4)",
+}
+
+
+def describe_target(target):
+    return TARGET_DESCRIPTIONS.get(target, "TTS %s script" % target)
+
+
 def zip_bytes(entries):
     """entries: list of (archive_name, bytes). Returns deterministic ZIP bytes."""
     buf = io.BytesIO()
@@ -85,8 +97,7 @@ def package(build_dir, dist_dir, version=None):
         if sha256_bytes(data) != target["sha256"]:
             raise PackageError("%s does not match its manifest checksum; rebuild" % name)
         entries.append((prefix + name, data))
-        described.append((name, "TTS %s script (paste into the %s tab)" % (
-            target["target"], target["target"].capitalize())))
+        described.append((name, describe_target(target["target"])))
         ui = target.get("ui")
         if ui:
             ui_name = ui["file"]

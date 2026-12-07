@@ -17,6 +17,10 @@ UNVERIFIED (the official API site was not reachable from the cloud session):
       objects (needed to see moves anywhere on the table).
   C8  The controller can read Player[colour].host and the seated colours.
   C9  Object script size: run P02 as well (object script limit).
+  C10 A full-screen transparent wrapper (width/height "100%",
+      raycastTarget="false") added to the Global UI lets clicks reach the
+      table, and its child panel lays out like a screen panel.
+  C11 A Global UI button calls this object's function as "<GUID>/fn".
 
 How to run (local copy of the mod only; never in the subscribed original,
 never upload):
@@ -50,7 +54,7 @@ local function try(label, fn)
     return ok
 end
 
-local drops, pickups, foreign = 0, 0, 0
+local drops, pickups, foreign, clicks = 0, 0, 0, 0
 
 -- C1/C2: object UI on the controller itself.
 local function check_object_ui()
@@ -94,24 +98,43 @@ local function check_global_ui()
         for i, el in ipairs(original_tbl) do extended[i] = el end
         extended[#extended + 1] = {
             tag = "Panel",
-            attributes = { id = PANEL_ID, visibility = "Host", width = 280, height = 60,
-                rectAlignment = "UpperRight", offsetXY = "-10 -120", color = "#202020E0" },
-            children = { { tag = "Text", attributes = { color = "#FFFFFF" }, value = "MeepleMesh P12 panel" } },
+            attributes = { id = "mmProbeP12Wrapper", visibility = "Host", width = "100%", height = "100%",
+                color = "#00000000", raycastTarget = "false" },
+            children = { {
+                tag = "Panel",
+                attributes = { id = PANEL_ID, width = 280, height = 90,
+                    rectAlignment = "UpperRight", offsetXY = "-10 -120", color = "#202020E0" },
+                children = {
+                    { tag = "Text", attributes = { color = "#FFFFFF", alignment = "UpperCenter" },
+                      value = "MeepleMesh P12 panel" },
+                    { tag = "Button", attributes = { id = "mmProbeP12Button", height = 30, width = 200,
+                      rectAlignment = "LowerCenter", onClick = self.getGUID() .. "/p12Click" },
+                      value = "P12 click me" },
+                },
+            } },
         }
         UI.setXmlTable(extended)
         say("C4 panel added; is it at the top right, AND does the mod's own UI still work? (report)")
+        say("C10 can you still pick up objects anywhere on the table while it shows? (report)")
+        say("C11 click 'P12 click me' within " .. (STEP_DELAY_S * 4) .. " s")
         Wait.time(function()
+            say("C11 button clicks received by the object: " .. clicks)
             local after = UI.getXmlTable() or {}
             say(("C4 after add: top-level=%d all=%d (expected %d / %d)"):format(
-                #after, count_elements(after), #original_tbl + 1, count_elements(original_tbl) + 2))
+                #after, count_elements(after), #original_tbl + 1, count_elements(original_tbl) + 4))
             UI.setXml(original_xml)
             Wait.time(function()
                 local restored = UI.getXml() or ""
                 say(("C4 restored: length %d (original %d), identical=%s"):format(
                     #restored, #original_xml, tostring(restored == original_xml)))
             end, STEP_DELAY_S)
-        end, STEP_DELAY_S)
+        end, STEP_DELAY_S * 4)
     end)
+end
+
+-- C11: called from the Global UI button as "<GUID>/p12Click".
+function p12Click()
+    clicks = clicks + 1
 end
 
 -- C5: WebRequest from an object script.

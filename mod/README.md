@@ -6,8 +6,9 @@ requires, into `build/mod/<target>.lua`.
 
 | File | TTS target | Notes |
 | --- | --- | --- |
-| `global.lua` | Global script (editor API GUID `"-1"`) | Prints the installed version on load; wires the host panel (`sdk/ui`) to TTS events, `onSave`/`onLoad` and UI handlers |
-| `global.xml` | Global UI | Host-only configuration panel (#4). The build copies `mod/<target>.xml` next to the bundle |
+| `global.lua` | Global script (editor API GUID `"-1"`) | For games built for MeepleMesh: the tic-tac-toe game mode plus the TTS events wired to the host core (`sdk/host/runtime.lua`) |
+| `global.xml` | Global UI | Host-only configuration panel (#4). The build copies `mod/<target>.xml` next to the bundle and embeds it as `sdk.build_ui` for bundles that require that module |
+| `controller.lua` | Object script of the MeepleMesh controller (#66) | For an EXISTING mod: the same host core (`sdk/host/runtime.lua`) in generic mode, its own `onSave`/`onLoad` state, the panel added beside the mod's Global UI or shown on the object (`sdk/ui/target.lua`, UNVERIFIED until probe P12). Never edits the mod's Global script or UI |
 
 `make deploy` still keeps whatever Global UI the dev save already has (audit
 EE-7: omitting `ui` would delete it). To push the panel too, run

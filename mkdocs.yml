@@ -47,6 +47,7 @@ nav:
   - User guide:
       - Getting started: user-guide/getting-started.md
       - Install: user-guide/install.md
+      - Add MeepleMesh to an existing mod: user-guide/add-to-existing-mod.md
       - Host setup: user-guide/host-setup.md
       - Connect a cloud model: user-guide/connect-cloud-model.md
       - Add a rulebook: user-guide/add-a-rulebook.md

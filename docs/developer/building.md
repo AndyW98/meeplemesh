@@ -22,7 +22,7 @@ make deploy                # push into the LOCAL dev save loaded in TTS
 
 | Command | Does | Output |
 | --- | --- | --- |
-| `make build` | Bundles `mod/*.lua` and their modules, stamps version/channel, reports size | `build/mod/global.lua`, `build/mod/manifest.json` |
+| `make build` | Bundles `mod/*.lua` and their modules, stamps version/channel, reports size | `build/mod/global.lua`, `build/mod/global.xml`, `build/mod/controller.lua`, `build/mod/manifest.json` |
 | `make lint` | luacheck with TTS globals (undefined globals fail), `bash -n` on scripts | console |
 | `make test` | busted specs on Lua 5.2 + Python tooling tests | `build/reports/tests/lua-junit.xml`, `build/reports/tests/tools-junit.xml` |
 | `make harness` | Headless tic-tac-toe AI vs AI games through `mod/global.lua` (mocked TTS, scripted seeded model), run twice for determinism ([adapters](adapters.md#tests)) | console |
@@ -47,9 +47,12 @@ and is idempotent; CI (#32) calls it. In this container it was only run with
 ```
 sdk/                 game-independent SDK (Lua 5.2); README per module says what it owns
   version.lua        installed version/channel (from the build), semver compare
-  state/ agents/ providers/ ui/ board/ security/   (empty until their issues)
+  state/ agents/ providers/ ui/ board/ security/ sandbox/ updates/ connector/
+  host/              the host core shared by the Global script and the controller object (#66)
 adapters/            game-specific adapters (none yet); sdk/ never requires them
-mod/global.lua       entry script for the TTS Global target
+mod/global.lua       entry script for the TTS Global target (games built for MeepleMesh)
+mod/global.xml       the host panel (pasted Global UI; embedded in the controller bundle)
+mod/controller.lua   entry script for the MeepleMesh controller object (existing mods, #66)
 tools/build/         bundle.py, package_release.py, INSTALL.md.in
 tools/deploy/        tts_deploy.py (editor API, loopback only)
 tools/probes/        TTS runtime probes from #1 (not bundled, not linted)
@@ -78,6 +81,26 @@ code mentions an adapter or a flagship game.
 A new TTS target (for example an object script) is a new `mod/<target>.lua`;
 the build emits `build/mod/<target>.lua` automatically. The deploy tool only
 handles the Global target today.
+
+### Two hosts, one core (#66)
+
+`sdk/host/runtime.lua` is the host core (panel, connection, seats, agent
+queue loop, persistence). Two entry scripts run it:
+
+| Target | For | Game mode | Panel |
+| --- | --- | --- | --- |
+| `global` (`mod/global.lua`) | Games built for MeepleMesh (tic-tac-toe) | tic-tac-toe, defined in the entry | `mod/global.xml`, pasted as the Global UI |
+| `controller` (`mod/controller.lua`) | An existing mod with its own Global script | `generic` (`sdk/host/generic_mode.lua`, sandbox adapter, no adapters bundled) | Built at run time from the embedded `mod/global.xml`: merged into the mod's Global UI, or on the controller object (`sdk/ui/target.lua`; both UNVERIFIED until probe P12) |
+
+The controller has no `mod/controller.xml` on purpose: nothing may be pasted
+into an existing mod's Global UI. Instead the bundler generates the module
+`sdk.build_ui` (`{ global = "<text of mod/global.xml>" }`, one key per
+`mod/<target>.xml`) into every bundle that requires it, and the controller
+parses it with `sdk/ui/xml.lua`. `make deploy` does not push object scripts;
+paste `build/mod/controller.lua` into the controller object of a LOCAL save
+([Add MeepleMesh to an existing mod](../user-guide/add-to-existing-mod.md)).
+No saved-object JSON is generated: the saved-object file format is not in
+the audit, so the release ships paste instructions instead.
 
 ## Bundling
 
@@ -141,7 +164,7 @@ writes:
 
 | File | |
 | --- | --- |
-| `dist/meeplemesh-<version>.zip` | `meeplemesh-<version>/global.lua`, `manifest.json`, `INSTALL.md` |
+| `dist/meeplemesh-<version>.zip` | `meeplemesh-<version>/global.lua`, `global.xml`, `controller.lua`, `manifest.json`, `INSTALL.md` |
 | `dist/meeplemesh-<version>-INSTALL.md` | Install notes (from `tools/build/INSTALL.md.in`) |
 | `dist/SHA256SUMS.txt` | `sha256sum -c` compatible checksums of the two files above |
 

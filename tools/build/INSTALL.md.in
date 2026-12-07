@@ -1,6 +1,9 @@
 # MeepleMesh @VERSION@ (@CHANNEL@): installation notes
 
-MeepleMesh is a Tabletop Simulator (TTS) Global script. This release contains:
+MeepleMesh runs in Tabletop Simulator (TTS) either as the Global script of a
+game built for MeepleMesh (`global.lua` + `global.xml`), or from one object,
+the **MeepleMesh controller** (`controller.lua`), beside an existing mod's own
+scripts. This release contains:
 
 | File | What |
 | --- | --- |
@@ -42,8 +45,31 @@ file.)
 7. Save the game (Games > Save & Load > Save) so the script is kept.
 
 If the Global script of your save already holds other code (for example a
-game's own scripting), do not replace it: MeepleMesh does not support merging
-with other Global scripts yet.
+game's own scripting), do not replace it: use the controller object instead
+(section 4).
+
+## 4. Add MeepleMesh to an existing mod (controller object)
+
+**Not yet checked in TTS:** this path depends on the desktop probe P12
+(object script UI, web requests and saved state from an object script).
+
+1. Work in a LOCAL save of the mod (section 2). Leave the Global script and
+   the Global UI as they are.
+2. Spawn a small object, for example Objects > Components > a block, and
+   name it `MeepleMesh controller`. Lock it so nobody moves it by accident.
+3. Right-click it > **Scripting** > **Scripting Editor**, paste
+   `controller.lua` from the ZIP into that object's script, and click
+   **Save & Play**. Do not paste anything into the Global UI.
+4. Host chat shows `[MeepleMesh] MeepleMesh @VERSION@ (@CHANNEL@) loaded`.
+   MeepleMesh adds its host-only **MeepleMesh** button beside the mod's own
+   UI without removing anything; if it cannot read the mod's UI completely,
+   it shows the panel on the controller object instead and says so in chat.
+5. Save the game. MeepleMesh's settings are kept in the controller's own
+   saved state (never an API key). Deleting the controller removes its panel.
+
+The controller runs in generic mode: AI seats see the table through their
+seat's own view; until generic physical actions arrive, an AI seat's move is
+handed to the humans at the table.
 
 Developers can push the bundle with `tools/deploy/tts_deploy.py` instead; see
 `docs/developer/building.md` in the repository.
