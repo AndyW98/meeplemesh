@@ -115,8 +115,6 @@ describe("sdk/sandbox/execute", function()
 
     describe("revert", function()
         it("restores positions, rotations and hands", function()
-            local before = {}
-            for _, g in ipairs({ "w00001", "w00002" }) do before[g] = t.get(g).getPosition() end
             local e = run("Red", { verb = "move", objects = { H("w00001"), H("w00002") }, target = "Region 2" })
             local report = execute.revert(e, { exec = t.exec, guard = guard })
             assert.same({ restored = 2, failed = 0, total = 2 }, report)
