@@ -88,6 +88,8 @@
       <Button id="mm_test" preferredWidth="160" onClick="mmUiClick">Test connection</Button>
       <Text id="mm_test_status" class="mm" preferredWidth="510" alignment="MiddleLeft">Not tested yet</Text>
     </HorizontalLayout>
+    <!-- #58: shown only while a connection test is pending (TTS may be waiting for its Network access prompt). -->
+    <Text id="mm_test_hint" class="mm" active="false" preferredHeight="30" fontSize="11" color="#FFC857" alignment="MiddleLeft"></Text>
 
     <!-- Disputed moves (#9, sdk/ui/adjudication_section.lua): hidden until a move waits for the host. -->
     <VerticalLayout id="mm_adj_root" active="false" spacing="4" childForceExpandHeight="false">

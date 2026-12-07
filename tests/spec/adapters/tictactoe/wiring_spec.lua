@@ -76,19 +76,21 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
         human_vs_ai()
         assert.equal("White", s.ui.values.mm_seat_White_label)
         assert.equal("Red", s.ui.values.mm_seat_Red_label)
-        assert.equal("Human", s.ui.values.mm_seat_White_kind)
-        assert.equal("AI", s.ui.values.mm_seat_Red_kind)
+        assert.equal("Human", s.ui.attributes.mm_seat_White_kind.text)
+        assert.equal("AI", s.ui.attributes.mm_seat_Red_kind.text)
         assert.equal("true", s.ui.attributes.mm_ttt_root.active)
         assert.equal("Game 1: X to move (White)", s.ui.values.mm_ttt_status)
-        assert.equal("Start AI", s.ui.values.mm_ttt_ai)
-        assert.equal("AI paused: press Start AI.", s.ui.values.mm_ttt_ai_status)
+        assert.equal("Start AI", s.ui.attributes.mm_ttt_ai.text)
+        -- #57: the AI is ready but paused, and the line says which button starts it.
+        assert.equal("AI ready: press Start AI to let the AI seats play.", s.ui.values.mm_ttt_ai_status)
+        assert.equal("#FFC857", s.ui.attributes.mm_ttt_ai_status.color)
         assert.equal(0, s.model.requests)
     end)
 
     it("plays human vs AI: a drop is a proposal, the AI answers through the queue", function()
         human_vs_ai()
         s.click("mm_ttt_ai")
-        assert.equal("Pause AI", s.ui.values.mm_ttt_ai)
+        assert.equal("Pause AI", s.ui.attributes.mm_ttt_ai.text)
         assert.equal(0, s.model.requests) -- X (the human) is to move: nothing to ask
         drop_on(s, "White", "x1", 5)
         assert.is_true(at(piece(s, "x1"), layout.cell_position(5))) -- snapped onto the cell
@@ -136,12 +138,12 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
         assert.equal("true", s.ui.attributes.mm_adj_root.active)
         assert.truthy(s.ui.values.mm_adj_text_1:find("not your piece", 1, true))
         assert.truthy(chat(s, "waits for your decision"))
-        assert.equal("Start AI", s.ui.values.mm_ttt_ai)
+        assert.equal("Start AI", s.ui.attributes.mm_ttt_ai.text)
         assert.equal("AI paused until the disputed moves are settled.", s.ui.values.mm_ttt_ai_status)
         s.click("mm_adj_revert_1")
         assert.is_true(at(piece(s, "o1"), layout.home_position("o1")))
         assert.equal("false", s.ui.attributes.mm_adj_root.active)
-        assert.equal("Pause AI", s.ui.values.mm_ttt_ai) -- resumed
+        assert.equal("Pause AI", s.ui.attributes.mm_ttt_ai.text) -- resumed
 
         drop_on(s, "White", "x1", 5)               -- legal; the AI answers at once
         local _, board = harness.state_of(s)
@@ -179,6 +181,30 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
         s.click("mm_ttt_ai")
         assert.equal(0, s.model.requests)
         assert.truthy(s.ui.values.mm_start_status:find("can't start", 1, true))
+        -- #57: the game section says why instead of "AI running".
+        assert.truthy(s.ui.values.mm_ttt_ai_status:find("^AI can't start yet: "), s.ui.values.mm_ttt_ai_status)
+        assert.equal("#FF6B6B", s.ui.attributes.mm_ttt_ai_status.color)
+    end)
+
+    it("after a reload, a failed AI move waits for Start AI, which asks the model again (#57)", function()
+        human_vs_ai({ mistakes = 100 })
+        s.click("mm_ttt_ai")
+        drop_on(s, "White", "x1", 5)
+        assert.equal("true", s.ui.attributes.mm_ttt_retry.active) -- running: Retry sends at once
+        local saved = _G.onSave()
+
+        _G.onLoad(saved)
+        s.advance(0)
+        local before = s.model.requests
+        assert.equal("Start AI", s.ui.attributes.mm_ttt_ai.text)    -- restored paused (D15)
+        assert.equal("false", s.ui.attributes.mm_ttt_retry.active)  -- Retry would send nothing: hidden
+        assert.equal("AI paused. Red's AI move did not go through: press Start AI to ask the model again.",
+            s.ui.values.mm_ttt_ai_status)
+        s.advance(60)
+        assert.equal(before, s.model.requests)                      -- nothing is sent before Start AI
+        s.click("mm_ttt_ai")
+        assert.equal("Pause AI", s.ui.attributes.mm_ttt_ai.text)
+        assert.is_true(s.model.requests > before)                   -- Start AI asked again
     end)
 
     it("hands a move to the host after repeated invalid answers, and Retry asks again", function()
@@ -206,7 +232,7 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
         s.world:reassign_guids()
         _G.onLoad(saved)
         s.advance(0)
-        assert.equal("Start AI", s.ui.values.mm_ttt_ai)   -- restored paused (D15)
+        assert.equal("Start AI", s.ui.attributes.mm_ttt_ai.text)   -- restored paused (D15)
         assert.is_true(s.model.handles[1].cancelled)        -- the old request was cancelled at load
         assert.equal(1, s.model.release())                  -- the late reply arrives now
         local _, board, revision2 = harness.state_of(s)

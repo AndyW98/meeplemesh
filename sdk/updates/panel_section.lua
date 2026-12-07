@@ -97,7 +97,7 @@ function M.new(opts)
         set(d, ids.check, "interactable", checker:checking() and "false" or "true")
         set(d, ids.dismiss, "active", n.banner and "true" or "false")
         set(d, ids.snooze, "active", n.banner and "true" or "false")
-        set(d, ids.optout, "value", checker.state.opt_out and "Turn update checks on" or "Turn update checks off")
+        set(d, ids.optout, "text", checker.state.opt_out and "Turn update checks on" or "Turn update checks off")
     end
 
     return section

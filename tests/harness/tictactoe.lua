@@ -191,10 +191,10 @@ end
 --- Make a seat AI (Empty -> Human -> AI, or Human -> AI).
 function M.make_ai(session, seat)
     for _ = 1, 3 do
-        if session.ui.values["mm_seat_" .. seat .. "_kind"] == "AI" then return end
+        if (session.ui.attributes["mm_seat_" .. seat .. "_kind"] or {}).text == "AI" then return end
         session.click("mm_seat_" .. seat .. "_kind")
     end
-    assert(session.ui.values["mm_seat_" .. seat .. "_kind"] == "AI", "could not make " .. seat .. " an AI seat")
+    assert((session.ui.attributes["mm_seat_" .. seat .. "_kind"] or {}).text == "AI", "could not make " .. seat .. " an AI seat")
 end
 
 --- The board as the world shows it: for each cell, the mark of the piece

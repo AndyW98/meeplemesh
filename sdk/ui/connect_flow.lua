@@ -65,10 +65,17 @@ M.STEPS = {
     "4. Come back here. This panel finds the Connector by itself in a few seconds.",
 }
 
+-- #58: TTS (v20.0.2 beta) may hold the request to the Connector until the
+-- host answers its separate "Network access" prompt; the Lua API shows no
+-- state for that wait, so pending states carry this conditional hint.
+M.NETWORK_HINT = "Still waiting? Tabletop Simulator may be asking for network access: click the shield icon at "
+    .. "the bottom left of the screen and allow " .. client_mod.HOST .. " (port " .. client_mod.DEFAULT_PORT
+    .. "). The check goes on once you answer."
+
 -- state -> { level, status text, next step } ("%s" = provider label)
 M.STATES = {
     idle = { "info", "Not checked yet.", "Click Check again." },
-    searching = { "info", "Looking for the MeepleMesh Connector on this computer...", "" },
+    searching = { "info", "Looking for the MeepleMesh Connector on this computer...", M.NETWORK_HINT },
     not_running = { "warning", "The Connector is not running yet.",
         "Follow steps 1 and 2 below. This panel checks again every few seconds." },
     tts_blocked = { "error", "Tabletop Simulator blocked the connection to the Connector on this computer.",
@@ -79,7 +86,7 @@ M.STATES = {
     no_key = { "warning", "The Connector is running, but no API key is saved yet.",
         "Step 3: in the Connector page in your web browser, choose your provider, paste your key and click "
             .. "Save. If you closed the page, copy the address below into your browser." },
-    checking = { "info", "Connector found. Checking your key with %s...", "" },
+    checking = { "info", "Connector found. Checking your key with %s...", M.NETWORK_HINT },
     key_rejected = { "error", "%s rejected the API key saved in the Connector.",
         "Copy a fresh key from your provider's website, paste it on the Connector page (address below) "
             .. "and click Save. This panel notices the new key by itself." },
@@ -454,9 +461,9 @@ function Flow:render(ctrl, d)
     set(d, IDS.panel, "active", bool(in_flow))
     set(d, IDS.choices, "active", bool(self.view == "choices"))
     set(d, IDS.cloud, "active", bool(self.view == "cloud"))
-    set(d, IDS.choose_local, "value", host_config.MODE_LABELS["local"])
-    set(d, IDS.choose_cloud, "value", "Cloud provider (uses MeepleMesh Connector)")
-    set(d, IDS.choose_custom, "value", host_config.MODE_LABELS.custom)
+    set(d, IDS.choose_local, "text", host_config.MODE_LABELS["local"])
+    set(d, IDS.choose_cloud, "text", "Cloud provider (uses MeepleMesh Connector)")
+    set(d, IDS.choose_custom, "text", host_config.MODE_LABELS.custom)
 
     local summary, summary_level = self:summary()
     set(d, IDS.summary, "value", summary)
@@ -485,12 +492,12 @@ function Flow:render(ctrl, d)
     set(d, IDS.settings_url, "text", show_settings and self.status.settings_url or "")
 
     set(d, IDS.connected_row, "active", bool(connected))
-    set(d, IDS.provider, "value", "Provider: " .. self:provider_label(self.provider))
+    set(d, IDS.provider, "text", "Provider: " .. self:provider_label(self.provider))
     local model = ctrl.config.model ~= "" and ctrl.config.model or "(none)"
     if #self.models > 0 then
-        set(d, IDS.model, "value", "Model: " .. model)
+        set(d, IDS.model, "text", "Model: " .. model)
     else
-        set(d, IDS.model, "value", "Model: " .. model .. " (type another in settings)")
+        set(d, IDS.model, "text", "Model: " .. model .. " (type another in settings)")
     end
     set(d, IDS.model, "interactable", bool(#self.models > 0))
     set(d, IDS.test, "interactable", bool(connected and ctrl.test.state ~= "testing"))

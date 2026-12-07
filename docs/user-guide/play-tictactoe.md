@@ -70,7 +70,9 @@ goes to **Disputed moves**, where you can accept it).
 
 Save as usual. When you load, the board comes back as it was and the AI is
 paused: press **Start AI** to continue. An answer the model was still working
-on when you saved is thrown away, never applied.
+on when you saved is thrown away, never applied. If an AI move had failed
+before you saved, the panel says so and **Retry AI move** stays hidden while
+the AI is paused: **Start AI** asks the model for that move again (#57).
 
 ## Privacy
 

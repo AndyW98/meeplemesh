@@ -63,14 +63,14 @@ describe("sdk.ui.host_panel", function()
         local _, ui = new_panel()
         assert.equal("MeepleMesh 1.2.3 (stable)", ui.values[IDS.version])
         assert.equal("false", ui.attr(IDS.panel, "active"))
-        assert.equal(host_config.MODE_LABELS["local"], ui.values[IDS.mode])
+        assert.equal(host_config.MODE_LABELS["local"], ui.attr(IDS.mode, "text"))
         assert.equal("http://127.0.0.1:11434/v1", ui.attr(IDS.base_url, "text"))
         assert.equal("Enter a model name", ui.values[IDS.model_msg])
         assert.equal("true", ui.attr(IDS.model_msg, "active"))
         for _, color in ipairs({ "White", "Pink" }) do
             local ids = host_panel.seat_ids(color)
             assert.equal("true", ui.attr(ids.row, "active"))
-            assert.equal("Empty", ui.values[ids.kind])
+            assert.equal("Empty", ui.attr(ids.kind, "text"))
             assert.equal("false", ui.attr(ids.model, "interactable"))
         end
         assert.equal("AI seats: ready", ui.values[IDS.start_status])
@@ -138,7 +138,7 @@ describe("sdk.ui.host_panel", function()
         it("cycles presets in local mode", function()
             local panel, ui = new_panel()
             panel:on_click(HOST, IDS.preset)
-            assert.equal("LM Studio", ui.values[IDS.preset])
+            assert.equal("LM Studio", ui.attr(IDS.preset, "text"))
             assert.equal("http://127.0.0.1:1234/v1", ui.attr(IDS.base_url, "text"))
         end)
 
@@ -162,12 +162,12 @@ describe("sdk.ui.host_panel", function()
             local panel, ui = new_panel()
             local ids = host_panel.seat_ids("Red")
             panel:on_click(HOST, ids.kind) -- empty -> human
-            assert.equal("Human", ui.values[ids.kind])
+            assert.equal("Human", ui.attr(ids.kind, "text"))
             panel:on_click(HOST, ids.kind) -- human -> ai
-            assert.equal("AI", ui.values[ids.kind])
+            assert.equal("AI", ui.attr(ids.kind, "text"))
             assert.equal("true", ui.attr(ids.model, "interactable"))
             panel:on_click(HOST, ids.budget)
-            assert.equal("High", ui.values[ids.budget])
+            assert.equal("High", ui.attr(ids.budget, "text"))
             panel:on_end_edit(HOST, " big-model ", ids.model)
             panel:on_end_edit(HOST, "90", ids.timeout)
             assert.same({ kind = "ai", model = "big-model", budget = "high", timeout_s = 90 },
@@ -241,6 +241,11 @@ describe("sdk.ui.host_panel", function()
             -- returned before any result: the game is not blocked
             assert.equal("Testing connection...", ui.values[IDS.test_status])
             assert.equal("false", ui.attr(IDS.test, "interactable"))
+            -- #58: while pending, a conditional hint names TTS's Network access prompt and the address
+            assert.equal("true", ui.attr(IDS.test_hint, "active"))
+            assert.equal("Still waiting? Tabletop Simulator may be asking for network access: click the "
+                .. "shield icon at the bottom left of the screen and allow 127.0.0.1:11434. The test goes on "
+                .. "once you answer.", ui.values[IDS.test_hint])
             assert.equal(1, #tester.calls)
             assert.same({ mode = "local", base_url = "http://127.0.0.1:11434/v1", model = "llama3",
                 timeout_s = 60, budget = "medium" }, tester.calls[1].config)
@@ -250,6 +255,17 @@ describe("sdk.ui.host_panel", function()
             assert.equal("Connected to llama3 in 123 ms", ui.values[IDS.test_status])
             assert.equal(host_panel.COLORS.ok, ui.attr(IDS.test_status, "color"))
             assert.equal("true", ui.attr(IDS.test, "interactable"))
+            assert.equal("false", ui.attr(IDS.test_hint, "active")) -- answered: the hint goes away
+        end)
+
+        it("names host and port for the network hint, without credentials (#58)", function()
+            assert.equal("127.0.0.1:8888", host_panel.endpoint_label("http://127.0.0.1:8888/v1"))
+            assert.equal("api.example.com:443", host_panel.endpoint_label("https://api.example.com/v1"))
+            assert.equal("localhost:80", host_panel.endpoint_label("http://localhost/v1"))
+            assert.equal("h:1", host_panel.endpoint_label("http://user:pw@h:1/v1"))
+            assert.is_nil(host_panel.endpoint_label("not a url"))
+            assert.is_nil(host_panel.endpoint_label(nil))
+            assert.truthy(host_panel.network_hint(nil):find("and allow this address. The test", 1, true))
         end)
 
         local classes = { "invalid_config", "network", "timeout", "auth", "rate_limit", "server", "malformed",
@@ -454,8 +470,8 @@ describe("sdk.ui.host_panel", function()
         saved.seats = { Red = { kind = "ai", model = "", budget = "low" } }
         local panel, ui = new_panel({ saved = saved })
         assert.equal("restored", ui.attr(IDS.model, "text"))
-        assert.equal("AI", ui.values[host_panel.seat_ids("Red").kind])
-        assert.equal("Low", ui.values[host_panel.seat_ids("Red").budget])
+        assert.equal("AI", ui.attr(host_panel.seat_ids("Red").kind, "text"))
+        assert.equal("Low", ui.attr(host_panel.seat_ids("Red").budget, "text"))
         assert.equal("empty", panel.config.seats.Blue.kind)
     end)
 end)
