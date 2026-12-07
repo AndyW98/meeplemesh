@@ -43,8 +43,11 @@ class PackageTest(unittest.TestCase):
         with TempDir() as tmp:
             build_dir, dist = build_and_package(tmp)
             with zipfile.ZipFile(os.path.join(dist, "meeplemesh-1.2.3.zip")) as zf:
-                self.assertEqual(["meeplemesh-1.2.3/INSTALL.md", "meeplemesh-1.2.3/global.lua",
-                                  "meeplemesh-1.2.3/global.xml", "meeplemesh-1.2.3/manifest.json"], zf.namelist())
+                self.assertEqual(["meeplemesh-1.2.3/INSTALL.md", "meeplemesh-1.2.3/controller.lua",
+                                  "meeplemesh-1.2.3/global.lua", "meeplemesh-1.2.3/global.xml",
+                                  "meeplemesh-1.2.3/manifest.json"], zf.namelist())
+                self.assertEqual(read_bytes(os.path.join(build_dir, "controller.lua")),
+                                 zf.read("meeplemesh-1.2.3/controller.lua"))
                 self.assertEqual(read_bytes(os.path.join(build_dir, "global.xml")),
                                  zf.read("meeplemesh-1.2.3/global.xml"))
                 self.assertEqual(read_bytes(os.path.join(build_dir, "global.lua")),
@@ -55,6 +58,11 @@ class PackageTest(unittest.TestCase):
             self.assertIn("MeepleMesh 1.2.3 (stable)", notes)
             self.assertNotIn("@VERSION@", notes)
             self.assertIn("Never install MeepleMesh into a subscribed Workshop mod", notes)
+            # issue #66: the controller path for existing mods, listed with its file
+            self.assertIn("| `controller.lua` | TTS object script of the MeepleMesh controller", notes)
+            self.assertIn("Add MeepleMesh to an existing mod (controller object)", notes)
+            self.assertIn("Not yet checked in TTS", notes)
+            self.assertNotIn("does not support merging", notes)
             self.assertEqual(notes.encode("utf-8"), read_bytes(os.path.join(dist, "meeplemesh-1.2.3-INSTALL.md")))
 
     def test_release_is_reproducible(self):
@@ -72,14 +80,15 @@ class PackageTest(unittest.TestCase):
                 package_release.package(build_dir, os.path.join(tmp, "dist"), "9.9.9")
 
     def test_tampered_bundle_is_refused(self):
-        with TempDir() as tmp:
-            build_dir = os.path.join(tmp, "build")
-            bundle.build(ROOT, build_dir, "1.2.3", "stable", log=quiet)
-            with open(os.path.join(build_dir, "global.lua"), "a", encoding="utf-8") as fh:
-                fh.write("-- extra\n")
-            with self.assertRaises(package_release.PackageError) as ctx:
-                package_release.package(build_dir, os.path.join(tmp, "dist"))
-            self.assertIn("checksum", str(ctx.exception))
+        for name in ("global.lua", "controller.lua"):
+            with self.subTest(name=name), TempDir() as tmp:
+                build_dir = os.path.join(tmp, "build")
+                bundle.build(ROOT, build_dir, "1.2.3", "stable", log=quiet)
+                with open(os.path.join(build_dir, name), "a", encoding="utf-8") as fh:
+                    fh.write("-- extra\n")
+                with self.assertRaises(package_release.PackageError) as ctx:
+                    package_release.package(build_dir, os.path.join(tmp, "dist"))
+                self.assertIn("checksum", str(ctx.exception))
 
     def test_unexpected_files_are_not_packaged(self):
         with TempDir() as tmp:
@@ -96,7 +105,7 @@ class PackageTest(unittest.TestCase):
             bundle.build(ROOT, build_dir, "1.2.3", "stable", log=quiet)
             path = os.path.join(build_dir, "manifest.json")
             manifest = json.loads(read_bytes(path))
-            manifest["targets"][0]["file"] = "TS_Save_1.json"
+            manifest["targets"][-1]["file"] = "TS_Save_1.json"
             with open(path, "w", encoding="utf-8") as fh:
                 json.dump(manifest, fh)
             with self.assertRaises(package_release.PackageError):

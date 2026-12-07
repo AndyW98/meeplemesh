@@ -14,6 +14,10 @@ import bundle
 LUA = shutil.which("lua5.2")
 
 
+def target_named(manifest, name):
+    return next(t for t in manifest["targets"] if t["target"] == name)
+
+
 def build_repo(out, version="0.0.0-dev", channel="dev", root=ROOT):
     return bundle.build(root, out, version, channel, log=quiet)
 
@@ -27,7 +31,7 @@ class ReproducibilityTest(unittest.TestCase):
             build_repo(b, "1.2.3", "stable")
             files_a, files_b = sorted(os.listdir(a)), sorted(os.listdir(b))
             self.assertEqual(files_a, files_b)
-            self.assertEqual(["global.lua", "global.xml", "manifest.json"], files_a)
+            self.assertEqual(["controller.lua", "global.lua", "global.xml", "manifest.json"], files_a)
             for name in files_a:
                 self.assertEqual(read_bytes(os.path.join(a, name)), read_bytes(os.path.join(b, name)), name)
 
@@ -38,7 +42,7 @@ class ReproducibilityTest(unittest.TestCase):
                             "--channel", "beta"], check=True, stdout=subprocess.DEVNULL)
             subprocess.run(["python3", script, "--root", ROOT, "--out", b, "--version", "2.0.0-beta.1",
                             "--channel", "beta"], check=True, stdout=subprocess.DEVNULL, cwd=b)
-            for name in ("global.lua", "global.xml", "manifest.json"):
+            for name in ("controller.lua", "global.lua", "global.xml", "manifest.json"):
                 self.assertEqual(read_bytes(os.path.join(a, name)), read_bytes(os.path.join(b, name)))
 
     def test_different_version_changes_output(self):
@@ -64,8 +68,8 @@ class VersionStampTest(unittest.TestCase):
             self.assertEqual("stable", manifest["channel"])
             on_disk = json.loads(read_bytes(os.path.join(out, "manifest.json")))
             self.assertEqual(manifest, on_disk)
-            target = on_disk["targets"][0]
-            self.assertEqual("global", target["target"])
+            self.assertEqual(["controller", "global"], [t["target"] for t in on_disk["targets"]])
+            target = target_named(on_disk, "global")
             modules = target["modules"]
             self.assertEqual(sorted(modules), modules)
             for required in ("sdk.build_info", "sdk.version", "sdk.providers", "sdk.ui.host_panel"):
@@ -148,13 +152,73 @@ class BundleRunsTest(unittest.TestCase):
             self.assertNotIn("steamusercontent", text)
 
 
+@unittest.skipUnless(LUA, "lua5.2 not installed")
+class ControllerTargetTest(unittest.TestCase):
+    """Issue #66: the controller object script for an existing mod."""
+
+    def test_controller_is_generic_and_carries_the_panel(self):
+        with TempDir() as out:
+            manifest = build_repo(out, "1.2.3", "stable")
+            controller = target_named(manifest, "controller")
+            self.assertEqual("mod/controller.lua", controller["entry"])
+            self.assertNotIn("ui", controller)  # nothing to paste into the mod's Global UI
+            self.assertFalse(os.path.exists(os.path.join(out, "controller.xml")))
+            modules = controller["modules"]
+            self.assertFalse([m for m in modules if m.startswith("adapters.")], modules)
+            for required in ("sdk.build_ui", "sdk.host.runtime", "sdk.host.generic_mode", "sdk.sandbox.adapter",
+                             "sdk.ui.target"):
+                self.assertIn(required, modules)
+            self.assertNotIn("sdk.build_ui", target_named(manifest, "global")["modules"])
+            self.assertNotIn("sdk.providers.mock_transport", modules)
+
+    def test_build_ui_embeds_every_mod_xml_byte_for_byte(self):
+        with TempDir() as root, TempDir() as out:
+            xml = '<Panel id="mm_x">]] ]=] tricky</Panel>\n'
+            write(root, "mod/global.lua", "function onLoad() end\n")
+            write(root, "mod/global.xml", xml)
+            write(root, "mod/controller.lua", 'local ui = require("sdk.build_ui")\n'
+                                              'function onLoad() io.write(ui.global) end\n')
+            bundle.build(root, out, syntax="off", log=quiet)
+            result = subprocess.run([LUA, "-e", 'dofile(%s); onLoad()' % json.dumps(os.path.join(out, "controller.lua"))],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual(xml, result.stdout)
+
+    def test_controller_bundle_runs_and_shows_the_panel_on_its_object(self):
+        """Smoke run on Lua 5.2 (MOCK TTS: print, self and self.UI stubs; no Global UI to merge into)."""
+        with TempDir() as out:
+            build_repo(out, "3.1.4", "stable")
+            code = (
+                'local out, tables, attrs = {}, {}, {}\n'
+                'print = function(s) out[#out+1] = s end\n'
+                'local object_ui = { setXmlTable = function(t) tables[#tables+1] = t end,\n'
+                '  setAttribute = function(id, a, v) attrs[#attrs+1] = id end, setValue = function() end }\n'
+                'self = { getGUID = function() return "abc123" end, UI = object_ui }\n'
+                'dofile(%s)\n'
+                'onLoad("")\n'
+                'local found = false\n'
+                'local function walk(l) for _, e in ipairs(l) do\n'
+                '  if e.attributes.id == "mm_toggle" then found = true end; walk(e.children) end end\n'
+                'walk(tables[1])\n'
+                'local loaded = nil; for _, l in ipairs(out) do if l:find("loaded$") then loaded = l end end\n'
+                'io.write(loaded, "\\n", tostring(found), "\\n", tostring(#attrs > 0), "\\n", tostring(#onSave()), "\\n", table.concat(out, "|"))\n'
+            ) % json.dumps(os.path.join(out, "controller.lua"))
+            result = subprocess.run([LUA, "-e", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    universal_newlines=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            lines = result.stdout.split("\n")
+            self.assertEqual("[MeepleMesh] MeepleMesh 3.1.4 (stable) loaded", lines[0])
+            self.assertEqual(["true", "true", "0"], lines[1:4])  # panel shown and updated; no JSON -> empty save
+            self.assertIn("shown on the controller object instead", result.stdout + "".join(lines))
+
+
 class UiXmlTest(unittest.TestCase):
     """mod/<target>.xml is copied next to the bundle and listed in the manifest."""
 
     def test_repo_global_xml_is_bundled_byte_for_byte(self):
         with TempDir() as out:
             manifest = build_repo(out, "1.2.3", "stable")
-            ui = manifest["targets"][0]["ui"]
+            ui = target_named(manifest, "global")["ui"]
             self.assertEqual({"source": "mod/global.xml", "file": "global.xml"},
                              {"source": ui["source"], "file": ui["file"]})
             data = read_bytes(os.path.join(out, "global.xml"))
@@ -291,7 +355,7 @@ class CliTest(unittest.TestCase):
         with TempDir() as out:
             result = subprocess.run(["python3", script, "--root", ROOT, "--out", out], stdout=subprocess.PIPE,
                                     universal_newlines=True, check=True)
-        self.assertRegex(result.stdout, r"bundle size: \d+ bytes total in 1 target")
+        self.assertRegex(result.stdout, r"bundle size: \d+ bytes total in 2 target")
 
 
 if __name__ == "__main__":
