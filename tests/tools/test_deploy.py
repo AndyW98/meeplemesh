@@ -157,6 +157,28 @@ class DeployFlowTest(unittest.TestCase):
         self.assertTrue(summary["sent"])
         self.assertEqual(BUNDLE, fake.states[0]["script"])
 
+    # Global script of a new table in TTS v20.0.2 (public beta), as returned by
+    # Get Lua Scripts. Only comments and empty onLoad/onUpdate.
+    STOCK_SCRIPT = (
+        "--[[ Lua code. See documentation: https://api.tabletopsimulator.com/ --]]\n\n"
+        "--[[ The onLoad event is called after the game save finishes loading. --]]\n"
+        "function onLoad()\n    --[[ print('onLoad!') --]]\nend\n\n"
+        "--[[ The onUpdate event is called once per frame. --]]\n"
+        "function onUpdate()\n    --[[ print('onUpdate loop!') --]]\nend"
+    )
+
+    def test_stock_new_table_script_is_replaced(self):
+        summary, fake, _ = self.run_deploy({"global_script": self.STOCK_SCRIPT})
+        self.assertTrue(summary["sent"])
+        self.assertEqual(BUNDLE, fake.states[0]["script"])
+
+    def test_stock_script_with_added_code_is_protected(self):
+        edited = self.STOCK_SCRIPT.replace("--[[ print('onLoad!') --]]", "print('mine')")
+        with self.assertRaises(tts_deploy.DeployError):
+            self.run_deploy({"global_script": edited})
+        with self.assertRaises(tts_deploy.DeployError):
+            self.run_deploy({"global_script": self.STOCK_SCRIPT + "\nx = 1"})
+
     def test_foreign_global_script_is_protected(self):
         with self.assertRaises(tts_deploy.DeployError) as ctx:
             self.run_deploy({"global_script": "-- some Workshop mod's own scripting\nfunction onLoad() end\n"})
