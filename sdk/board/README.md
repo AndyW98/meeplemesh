@@ -85,14 +85,22 @@ the tic-tac-toe adapter, so the section shows while a disputed move waits.
 ## Adapter contract
 
 The game adapter owns the rules; this module owns the order of checks and the
-plumbing.
+plumbing. The adapter and each of its functions are **optional** (issue #64:
+no rules engine is required). In generic mode (no adapter, or one without
+`interpret`/`validate`) a human move is an accepted fact: never reverted or
+sent to adjudication, but still recorded through ONE `state:transact` (revision
+bump, idempotency key, one `human_move` event with the action type, actor and
+entity id only, never event data). Without `interpret` the action is
+`{ type = event.kind, entity, guid, data }`; without `apply` the canonical
+state is not changed. Humans dispute moves at the table. A full adapter (the
+tic-tac-toe one) behaves exactly as before.
 
-* `adapter.interpret(proposal)` returns an action table, or `nil` plus a
+* `adapter.interpret(proposal)` (optional) returns an action table, or `nil` plus a
   reason. `action.type` must be a string of 1 to 32 characters matching
   `^[%w_%-%.]+$`.
-* `adapter.validate(seat, action, revision)` returns `true`, or `nil`/`false`
+* `adapter.validate(seat, action, revision)` (optional) returns `true`, or `nil`/`false`
   plus a reason.
-* `adapter.apply(tx, action)` mutates through the transaction `tx`; raising an
+* `adapter.apply(tx, action)` (optional) mutates through the transaction `tx`; raising an
   error aborts and rolls the transaction back.
 
 The proposal passed to `interpret` is `{ seat, entity, guid, kind, data }`:

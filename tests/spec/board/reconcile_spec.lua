@@ -323,17 +323,21 @@ describe("sdk/board/reconcile", function()
         rejects(options, "state required")
         options = complete_options(); options.state = { revision = function() end }
         rejects(options, "state required")
+        -- Issue #64: the adapter and each of its functions are optional, so a
+        -- missing adapter or a partial one is accepted; only wrong types fail.
         options = complete_options(); options.adapter = nil
-        rejects(options, "adapter must have interpret, validate and apply")
-        options = complete_options(); options.adapter = "nope"
-        rejects(options, "adapter must have interpret, validate and apply")
+        assert.is_table((reconcile.new(options)))
         options = complete_options(); options.adapter = { interpret = function() end }
-        rejects(options, "adapter must have interpret, validate and apply")
+        assert.is_table((reconcile.new(options)))
+        options = complete_options(); options.adapter = "nope"
+        rejects(options, "adapter must be a table or nil")
         options = complete_options()
         options.adapter = {
             interpret = function() end, validate = function() end, apply = "x",
         }
-        rejects(options, "adapter must have interpret, validate and apply")
+        rejects(options, "adapter apply must be a function or absent")
+        options = complete_options(); options.adapter = { validate = 1 }
+        rejects(options, "adapter validate must be a function or absent")
         options = complete_options(); options.on_revert = nil
         rejects(options, "on_revert must be a function")
         options = complete_options(); options.on_revert = "nope"
@@ -520,5 +524,62 @@ describe("sdk/board/reconcile", function()
             on_revert = function() end,
         }))
         assert.is_table(reconcile.new(options))
+    end)
+
+    describe("generic mode (no interpret/validate, issue #64)", function()
+        local function event(data)
+            return { kind = "onObjectDrop", guid = GUID, player = PLAYER, data = data }
+        end
+
+        it("records a human move as an accepted fact through one transaction", function()
+            local env = new_env({ adapter = {} })
+            local rev = env.state:revision()
+            local count = env.state:log():count()
+            assert.equal("accepted", env.rc:handle(event({ to = "illegal", secret = SECRET })))
+            assert.equal(rev + 1, env.state:revision())
+            assert.same({}, env.reverts)
+            assert.equal(count + 1, env.state:log():count())
+            local last = env.state:log():last(1)[1]
+            assert.equal("human_move", last.type)
+            assert.equal("onObjectDrop", last.action)
+            assert.equal(PLAYER, last.actor)
+            assert.equal(ENTITY, last.entity)
+            -- Event data never reaches the event log.
+            for _, e in ipairs(env.state:log():entries()) do
+                for _, v in pairs(e) do
+                    assert.is_nil(string.find(tostring(v), SECRET, 1, true))
+                end
+            end
+            assert.same({ at = "home" }, env.state:get(ENTITY)) -- no apply: state untouched
+            assert.equal(1, env.rc:stats().accepted)
+        end)
+
+        it("still ignores scripted, unmapped and playerless events", function()
+            local env = new_env({ adapter = {} })
+            env.guard:mark(GUID, 5)
+            assert.equal("scripted", env.rc:handle(event()))
+            assert.equal("unmapped", env.rc:handle({ kind = "onObjectDrop", guid = "other1", player = PLAYER }))
+            env.guard:clear(GUID)
+            assert.equal("no_player", env.rc:handle({ kind = "onObjectDrop", guid = GUID }))
+            assert.equal(0, env.rc:stats().accepted)
+        end)
+
+        it("uses apply when the adapter has only apply, with the default action", function()
+            local seen
+            local env = new_env({ adapter = { apply = function(tx, action)
+                seen = action
+                tx:update(action.entity, { at = action.data.to })
+            end } })
+            assert.equal("accepted", env.rc:handle(event({ to = "anywhere" })))
+            assert.same({ type = "onObjectDrop", entity = ENTITY, guid = GUID, data = { to = "anywhere" } }, seen)
+            assert.same({ at = "anywhere" }, env.state:get(ENTITY))
+        end)
+
+        it("never reverts in generic mode", function()
+            local env = new_env({ adapter = {} })
+            for _ = 1, 3 do assert.equal("accepted", env.rc:handle(event())) end
+            assert.same({}, env.reverts)
+            assert.equal(3, env.rc:stats().accepted)
+        end)
     end)
 end)
