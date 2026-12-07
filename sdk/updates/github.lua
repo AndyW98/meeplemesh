@@ -13,6 +13,7 @@
 -- Lua 5.2 / MoonSharp only.
 
 local version = require("sdk.version")
+local tts_api = require("sdk.tts_api")
 
 local M = {}
 
@@ -27,12 +28,13 @@ M.HEADERS = {
 }
 
 local function header(request, name)
-    if type(request.getResponseHeader) ~= "function" then return nil end
+    local get = tts_api.field(request, "getResponseHeader")
+    if type(get) ~= "function" then return nil end
     -- TTS instance functions use dot syntax (request.getResponseHeader(name)).
-    local ok, value = pcall(request.getResponseHeader, name)
+    local ok, value = pcall(get, name)
     if ok and value ~= nil then return tostring(value) end
     -- Fall back to method-call style in case an implementation expects self.
-    ok, value = pcall(request.getResponseHeader, request, name)
+    ok, value = pcall(get, request, name)
     if ok and value ~= nil then return tostring(value) end
     return nil
 end
@@ -63,15 +65,15 @@ end
 --- Classify a finished WebRequest. Returns {ok=true, body=<decoded>} or
 -- {ok=false, reason=..., message=..., retry_after=<seconds>|nil,
 --  reset_at=<epoch>|nil}. Reasons: offline, rate_limited, not_found, http,
--- malformed. Never raises.
+-- malformed. Never raises. `request` is a userdata in TTS (sdk/tts_api.lua).
 function M.classify(request, decode, now)
-    if type(request) ~= "table" then
+    if not tts_api.is_api(request) then
         return { ok = false, reason = "offline", message = "no response" }
     end
-    if request.is_error then
+    if tts_api.field(request, "is_error") then
         return { ok = false, reason = "offline", message = "request failed" }
     end
-    local code = tonumber(request.response_code) or 0
+    local code = tonumber(tts_api.field(request, "response_code")) or 0
     if code == 403 or code == 429 then
         local remaining = header(request, "x-ratelimit-remaining")
         local retry = tonumber(header(request, "retry-after") or "")
@@ -90,7 +92,7 @@ function M.classify(request, decode, now)
     if code < 200 or code >= 300 then
         return { ok = false, reason = "http", message = "HTTP " .. tostring(code) }
     end
-    local text = request.text
+    local text = tts_api.field(request, "text")
     if type(text) ~= "string" or text == "" then
         return { ok = false, reason = "malformed", message = "empty response" }
     end

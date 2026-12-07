@@ -141,7 +141,10 @@ function M.install(env, options)
     _G.spawnObject = function(params) return world:spawn(params) end
     _G.getObjectFromGUID = function(guid) return world.objects[guid] end
     _G.getAllObjects = function() return world:list() end
-    _G.Time = setmetatable({}, { __index = function(_, k) if k == "time" then return env.wait.now end end })
+    -- Time is userdata in TTS (tests/stubs/tts.lua M.userdata).
+    _G.Time = require("tts").userdata(setmetatable({}, {
+        __index = function(_, k) if k == "time" then return env.wait.now end end,
+    }))
     return world
 end
 

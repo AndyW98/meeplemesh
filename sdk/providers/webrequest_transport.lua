@@ -22,6 +22,8 @@
 -- parameter (WR-10): the provider runs its own timer. No streaming (D8).
 -- Plain-HTTP and localhost/LAN endpoints are untested until probe P04 (D9).
 
+local tts_api = require("sdk.tts_api")
+
 local M = {}
 
 local function header(req, name)
@@ -43,7 +45,7 @@ function M.send(request, on_response)
         on_response(response)
     end
 
-    if type(web) ~= "table" or type(web.custom) ~= "function" then
+    if type(tts_api.field(web, "custom")) ~= "function" then -- userdata in TTS
         finish({ error = "WebRequest is not available", status = 0 })
         handle.cancel = function() return false end
         return handle

@@ -5,8 +5,10 @@ local host_panel = require("sdk.ui.host_panel")
 local host_config = require("sdk.ui.host_config")
 
 local IDS = host_panel.IDS
-local HOST = { color = "White", steam_name = "Host", host = true }
-local GUEST = { color = "Red", steam_name = "Guest", host = false }
+-- Player instances are userdata in TTS (tests/stubs/tts.lua M.userdata).
+local userdata = require("tts").userdata
+local HOST = userdata({ color = "White", steam_name = "Host", host = true })
+local GUEST = userdata({ color = "Red", steam_name = "Guest", host = false })
 local SECRET = "sk-test-" .. "not-a-real-key-0123456789"
 
 -- MOCK: records UI calls like the TTS UI would receive them.

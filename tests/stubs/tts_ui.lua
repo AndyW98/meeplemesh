@@ -20,6 +20,8 @@
 --     object keys (deterministic tests); TTS key order is unspecified. It is
 --     installed only if no JSON global exists yet (another stub may add one).
 
+local userdata = require("tts").userdata -- UI, Player and players are userdata in TTS
+
 local M = { MOCK = true }
 
 local GLOBAL_NAMES = { "UI", "Player", "JSON" }
@@ -174,9 +176,9 @@ local function new_ui(env)
     return ui
 end
 
---- A player instance (MOCK): color, steam_name, host.
+--- A player instance (MOCK): color, steam_name, host. A userdata, as in TTS.
 function M.player(color, steam_name, host)
-    return { color = color, steam_name = steam_name or (color .. " player"), host = host == true }
+    return userdata({ color = color, steam_name = steam_name or (color .. " player"), host = host == true })
 end
 
 --- Install UI, Player and (if absent) JSON into _G. Returns an env with
@@ -187,14 +189,14 @@ function M.install()
         for _, name in ipairs(GLOBAL_NAMES) do saved[name] = { value = rawget(_G, name) } end
     end
     local env = { calls = {}, attributes = {}, values = {}, players = {} }
-    _G.UI = new_ui(env)
-    _G.Player = {
+    _G.UI = userdata(new_ui(env))
+    _G.Player = userdata({
         getPlayers = function()
             local copy = {}
             for i, p in ipairs(env.players) do copy[i] = p end
             return copy
         end,
-    }
+    })
     if rawget(_G, "JSON") == nil then
         _G.JSON = M.json
     end
