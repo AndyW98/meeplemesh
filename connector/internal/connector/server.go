@@ -29,6 +29,10 @@ const (
 	MaxUpstreamBody = 16 << 20 // 16 MiB from the provider
 )
 
+// MaxModels caps the model ids passed on from a provider's list. OpenRouter lists
+// about 460 (December 2026); the cap only guards against a runaway list.
+const MaxModels = 2000
+
 // Options configure a Server.
 type Options struct {
 	Version  string
@@ -543,7 +547,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 }
 
 // parseModelIDs reads an OpenAI-style {"data":[{"id":...}]} list: printable ids only,
-// at most 300, sorted.
+// at most MaxModels, sorted.
 func parseModelIDs(body []byte) []string {
 	var list struct {
 		Data []struct {
@@ -562,7 +566,7 @@ func parseModelIDs(body []byte) []string {
 		}
 		seen[id] = true
 		out = append(out, id)
-		if len(out) >= 300 {
+		if len(out) >= MaxModels {
 			break
 		}
 	}

@@ -32,7 +32,7 @@ M.CHECK_TIMEOUT_S = 25 -- key checks (the Connector asks the provider, up to 20 
 M.RELEASES_URL = "https://github.com/AndyW98/meeplemesh/releases/latest"
 
 local MAX_PROVIDERS = 20
-local MAX_MODELS = 300
+local MAX_MODELS = 2000 -- OpenRouter lists about 460; this only guards a runaway list
 local MAX_TEXT = 200
 
 --- Base URL of the Connector's OpenAI-compatible API for `provider` (or the
