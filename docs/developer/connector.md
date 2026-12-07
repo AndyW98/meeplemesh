@@ -264,6 +264,10 @@ limitation; a GUI-subsystem build or tray icon is a follow-up).
   redirects). TTS can choose only among providers the user set up. Without
   this, any script in any loaded mod could send the user's key, or route
   requests through the user's machine, to a destination of its choosing.
+  The "Other" provider's saved key is **bound to its address**: changing the
+  address deletes the key unless a new one is pasted in the same form, because
+  any local client (not only the browser) can read the settings page's token
+  ([security audit SA-1](security-audit.md#sa-1)).
 - **The rulebook stays on the host's computer**: it is user-provided, possibly
   copyrighted text, never part of the TTS save, and TTS receives only the
   bounded excerpts it asks for over loopback.
@@ -277,9 +281,14 @@ limitation; a GUI-subsystem build or tray icon is a follow-up).
 
 **Does not protect against:**
 
-- **Other software running as the same user.** Any local program can call
-  `127.0.0.1:47326` and spend the user's quota (caps limit the damage), read
-  the fallback key file, or ask the OS credential store (depending on the OS's
+- **Other software running as the same user, other OS users, and scripts in
+  any TTS mod** (if TTS reaches loopback, P04). Any local client can call
+  `127.0.0.1:47326` and spend the user's quota, and, because the settings
+  page's CSRF token only stops other web pages, change the settings: caps,
+  default provider, keys, rulebook, start with computer
+  ([security audit SA-3](security-audit.md#sa-3)). Caps limit accidental
+  spending, not hostile software. Same-user programs can also read the
+  fallback key file or ask the OS credential store (depending on the OS's
   prompts). Malware on the computer is out of scope.
 - **A malicious host or mod.** Any TTS script on the host's machine (including
   other mods loaded in the same game) can call the Connector, use the
