@@ -33,6 +33,7 @@ Usage:
 import argparse
 import json
 import queue
+import re
 import socket
 import sys
 import threading
@@ -191,9 +192,26 @@ def find_global(script_states):
     return None
 
 
+# A new table's Global script in TTS v20.0.2: comments and empty event handlers.
+# After comments are removed and whitespace collapsed, it is one of these.
+STOCK_SCRIPTS = ("function onLoad() end function onUpdate() end",)
+
+
+def strip_lua_comments(text):
+    """Remove Lua comments (--[[ ]], --[==[ ]==] and -- to end of line)."""
+    text = re.sub(r"--\[(?P<eq>=*)\[.*?\](?P=eq)\]", " ", text, flags=re.S)
+    return re.sub(r"--[^\n]*", " ", text)
+
+
+def is_stock_script(script):
+    """True for TTS's stock new-table Global script; any added code makes it False."""
+    code = " ".join(strip_lua_comments(script or "").split())
+    return code in STOCK_SCRIPTS
+
+
 def is_replaceable(script):
     text = (script or "").strip()
-    return text == "" or text.startswith(BUNDLE_MARKER.strip())
+    return text == "" or text.startswith(BUNDLE_MARKER.strip()) or is_stock_script(text)
 
 
 def report_message(msg, out):
