@@ -73,6 +73,23 @@ describe("sdk/sandbox/observe", function()
         end
     end)
 
+    it("strips deck and bag entry names itself, even if describe would show them", function()
+        local t = fake_table.new()
+        local describe_mod = require("sdk.sandbox.describe")
+        local original = describe_mod.object
+        -- MOCK: a describe that always renders contents names (a broken second guard).
+        describe_mod.object = function(r, o)
+            o = o or {}
+            o.show_contents = true
+            return original(r, o)
+        end
+        local ok, text = pcall(function() return codec.encode(view_of(t, "Red")) end)
+        describe_mod.object = original
+        assert.is_true(ok, text)
+        assert_no(text, t.secrets.deck, "deck contents")
+        assert_no(text, t.secrets.bag, "bag contents")
+    end)
+
     it("counts other hands and other private areas", function()
         local t = fake_table.new()
         local red = view_of(t, "Red")
