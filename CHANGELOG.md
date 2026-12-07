@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.4.0](https://github.com/AndyW98/meeplemesh/compare/v1.3.0...v1.4.0) (2026-12-07)
+
+### Features
+
+* **ui:** pick the model from a searchable list in the setup guide ([8d21bef](https://github.com/AndyW98/meeplemesh/commit/8d21bef904074ade3d60a5d741c6b77cbb556874))
+
+### Bug fixes
+
+* **agents:** say the model is rate limited after repeated HTTP 429 ([e0a9de7](https://github.com/AndyW98/meeplemesh/commit/e0a9de78efa4b0f4c3aba95a558a10b453c48490))
+* **connector:** pass on up to 2000 models instead of 300 ([d4da04f](https://github.com/AndyW98/meeplemesh/commit/d4da04ff4a4771881988c5e6927b0800c76781ac))
+
 ## [1.3.0](https://github.com/AndyW98/meeplemesh/compare/v1.2.0...v1.3.0) (2026-12-07)
 
 ### Features
