@@ -23,6 +23,7 @@ but not run; **untested** = not run at all.
 | No other seat's secret in any prompt, recorded request, log, chat line, event or save | mocked (fake adapter) | `tests/spec/security/isolation_spec.lua` |
 | Logs per seat, whitelisted fields, redacted; `printToColor`/`print` only (D14) | mocked | `tests/spec/agents/log_spec.lua` |
 | Modules bundle and load without a host `require` | run locally (Lua 5.2, stubs) | bundle smoke test during #5, not in CI |
+| Adapter without `legalActions` or `validate`: open prompt, schema-only check, same retries and hand-off | mocked | `tests/spec/agents/queue_generic_spec.lua`, `tests/spec/security/observation_spec.lua` |
 | `Wait.time` timers and `Wait.stop` in TTS | **untested** | needs probe P05 |
 | `printToColor` to a color with no seated player | **untested** | documented only (UI-8) |
 | Global `onLoad` wiring and invalidation on rewind | mocked (#10) | `tests/spec/adapters/tictactoe/wiring_spec.lua`, `harness_spec.lua`; not run in TTS |
@@ -37,7 +38,7 @@ but not run; **untested** = not run at all.
 | `sdk/agents/queue.lua` | Decision queue, timeouts, retries, controls, save/restore |
 | `sdk/agents/session.lua` | Per-seat configuration, pause state, bounded own-action memory |
 | `sdk/agents/log.lua` | Per-seat redacted log with optional TTS sinks |
-| `sdk/security/observation.lua` | Captures `observe(seat)` + `legalActions(seat)` and builds the prompt |
+| `sdk/security/observation.lua` | Captures `observe(seat)` (+ `legalActions(seat)` when the adapter has it) and builds the prompt |
 | `sdk/security/redact.lua` | Redacts keys and control characters, truncates |
 | `sdk/state/` | Canonical state: entities, transactions, revision, RNG, event log, snapshots (#6) |
 | `tests/fixtures/fake_adapter.lua` | **MOCK** adapter with per-seat secrets for tests |
@@ -51,7 +52,7 @@ local revision = require("sdk.state.revision")
 
 local rev = revision.new()
 local q = queue_mod.new({
-    adapter = adapter,          -- observe, legalActions, validate, apply
+    adapter = adapter,          -- observe + apply required; legalActions, validate optional
     revision = rev,
     log = agent_log.new({ sink = agent_log.color_sink(color_of_seat) }),  -- optional
     on_event = function(e) ... end,  -- optional; see "Events"
@@ -79,15 +80,55 @@ state table, is rejected.
 
 ## Adapter contract used here
 
-From [ARCHITECTURE.md](../ARCHITECTURE.md), "Adapter contract":
+From [ARCHITECTURE.md](../ARCHITECTURE.md), "Adapter contract". The queue
+needs only two functions; the other two are **optional features** (issue #64,
+[product intent](../PRODUCT_INTENT.md)). `queue_mod.new` raises if `observe` or
+`apply` is missing, and also if `legalActions` or `validate` is present but not
+a function.
 
-- `observe(seat)` -> plain data the seat may see (strings, numbers, booleans,
-  tables; no functions or cycles; at most 32 levels and 5000 values).
-- `legalActions(seat)` -> plain data listing the legal actions.
-- `validate(seat, action, revision)` -> `true` or `false, reason`. `reason` is
-  shown to **that seat's model only** as feedback; it may mention the seat's
-  own private data but never another seat's.
-- `apply(action)` -> anything but `false`. Must not mutate on failure.
+- `observe(seat)` (**required**) -> plain data the seat may see (strings,
+  numbers, booleans, tables; no functions or cycles; at most 32 levels and
+  5000 values).
+- `apply(action)` (**required**) -> anything but `false`. Must not mutate on
+  failure. Returning `false` or raising hands the decision to a human.
+- `legalActions(seat)` (optional) -> plain data listing the legal actions.
+- `validate(seat, action, revision)` (optional) -> `true` or `false, reason`.
+  `reason` is shown to **that seat's model only** as feedback; it may mention
+  the seat's own private data but never another seat's.
+
+The tic-tac-toe adapter implements all four. The generic sandbox adapter
+([sandbox.md](sandbox.md)) implements only `observe` and `apply`.
+
+### Without `legalActions`: the open prompt
+
+`observation.capture` sets `legal_actions` to `nil` when the adapter has no
+`legalActions`. `build_messages` then:
+
+- uses `DEFAULT_SYSTEM_PROMPT_OPEN` (instead of `DEFAULT_SYSTEM_PROMPT`) when
+  the seat has no `system_prompt` of its own: "choose exactly one action that
+  follows the game's rules", and actions are not pre-checked, so the other
+  players may dispute or undo an illegal move;
+- replaces the `Legal actions (JSON): ...` line with `NO_LEGAL_ACTIONS_NOTE`:
+  "Legal actions: not listed. Actions are not pre-checked; choose a move the
+  rules allow. Other players may dispute an illegal move.";
+- on retry feedback says "Choose again." instead of "Choose again from the
+  legal actions."
+
+An adapter whose `legalActions` returns an empty list still counts as listing
+(the prompt shows `[]`); only an absent function selects the open variant.
+
+### Without `validate`: the queue's own check
+
+`Queue:check` is the single check used for model replies and for
+`q:submit_human`. With `adapter.validate` it calls it, unchanged. Without it,
+the queue re-checks `params` against the seat's action schema with
+`sdk.providers.schema` (the provider already checked it once; the queue does
+not trust that). A mismatch is a rejection with the reason "the action does not
+match the action schema: ..." and follows the usual feedback and retry path
+([Invalid actions](#invalid-actions)). Everything else is unchanged: the
+revision check, the idempotency check, `apply` and the memory of own actions.
+The queue does **not** judge whether a move is legal in the game; with no
+`validate`, illegal moves are applied and the humans at the table dispute them.
 
 `action` is an envelope: `{ id = decision_id, actor = seat, kind,
 expected_revision, idempotency_key, params = <model or human output> }`.
@@ -138,7 +179,8 @@ timeout still applies.
 ### Invalid actions
 
 `malformed`, `empty` and `refusal` provider errors, a reply without an action,
-and `validate` returning `false` are retried with feedback: the provider's
+and a rejection by `validate` (or by the schema check when there is no
+`validate`) are retried with feedback: the provider's
 `error.details` or the adapter's reason is added to the next prompt as
 "Your previous answer was rejected: ...". The last three feedback entries are
 kept. After `max_invalid_retries` extra attempts the decision waits for a
@@ -227,8 +269,8 @@ the rulebook.
 ## Isolation
 
 - `sdk/security/observation.lua` is the only prompt builder. `capture()` calls
-  only `adapter.observe(seat)` and `adapter.legalActions(seat)` and seals a
-  deep copy for that seat; `build_messages()` accepts only a sealed view plus
+  only `adapter.observe(seat)` and, when it exists, `adapter.legalActions(seat)`
+  and seals a deep copy for that seat; `build_messages()` accepts only a sealed view plus
   bounded strings (system prompt, instruction, kind, this seat's feedback and
   memory) plus bounded, untrusted rulebook excerpts, and rejects any other
   field.
