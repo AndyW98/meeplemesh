@@ -35,7 +35,7 @@ make deploy                # push into the LOCAL dev save loaded in TTS
 | `make clean` | Removes `build/`, `dist/`, coverage stats | |
 
 Requirements: `python3` (3.8+, standard library only), `lua5.2`, `luac5.2`,
-`busted`, `luacheck`, `luacov` (its built-in HTML reporter), and Go 1.24+
+`busted`, `luacheck`, `luacov` (its built-in HTML reporter), and Go 1.24.1+
 for the MeepleMesh Connector (`make test-connector`, part of `make test`;
 see [connector.md](connector.md); install Go yourself, CI uses
 `actions/setup-go`). `scripts/install-tools.sh` installs the others with apt and luarocks (pinned rock versions inside the script)
