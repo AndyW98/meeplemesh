@@ -239,6 +239,10 @@ describe("sdk.ui.host_panel", function()
             -- returned before any result: the game is not blocked
             assert.equal("Testing connection...", ui.values[IDS.test_status])
             assert.equal("false", ui.attr(IDS.test, "interactable"))
+            -- #58: while pending, a conditional hint names TTS's Network access prompt and the address
+            assert.equal("true", ui.attr(IDS.test_hint, "active"))
+            assert.equal("Still waiting? If Tabletop Simulator shows a \"Network access\" prompt, allow "
+                .. "127.0.0.1:11434 there. The test goes on once you answer.", ui.values[IDS.test_hint])
             assert.equal(1, #tester.calls)
             assert.same({ mode = "local", base_url = "http://127.0.0.1:11434/v1", model = "llama3",
                 timeout_s = 60, budget = "medium" }, tester.calls[1].config)
@@ -248,6 +252,17 @@ describe("sdk.ui.host_panel", function()
             assert.equal("Connected to llama3 in 123 ms", ui.values[IDS.test_status])
             assert.equal(host_panel.COLORS.ok, ui.attr(IDS.test_status, "color"))
             assert.equal("true", ui.attr(IDS.test, "interactable"))
+            assert.equal("false", ui.attr(IDS.test_hint, "active")) -- answered: the hint goes away
+        end)
+
+        it("names host and port for the network hint, without credentials (#58)", function()
+            assert.equal("127.0.0.1:8888", host_panel.endpoint_label("http://127.0.0.1:8888/v1"))
+            assert.equal("api.example.com:443", host_panel.endpoint_label("https://api.example.com/v1"))
+            assert.equal("localhost:80", host_panel.endpoint_label("http://localhost/v1"))
+            assert.equal("h:1", host_panel.endpoint_label("http://user:pw@h:1/v1"))
+            assert.is_nil(host_panel.endpoint_label("not a url"))
+            assert.is_nil(host_panel.endpoint_label(nil))
+            assert.truthy(host_panel.network_hint(nil):find("allow this address there", 1, true))
         end)
 
         local classes = { "invalid_config", "network", "timeout", "auth", "rate_limit", "server", "malformed",

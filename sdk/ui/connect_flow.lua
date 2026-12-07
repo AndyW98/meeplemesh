@@ -64,10 +64,16 @@ M.STEPS = {
     "4. Come back here. This panel finds the Connector by itself in a few seconds.",
 }
 
+-- #58: TTS (v20.0.2 beta) may hold the request to the Connector until the
+-- host answers its separate "Network access" prompt; the Lua API shows no
+-- state for that wait, so pending states carry this conditional hint.
+M.NETWORK_HINT = "Still waiting? If Tabletop Simulator shows a \"Network access\" prompt for "
+    .. client_mod.HOST .. " (port " .. client_mod.DEFAULT_PORT .. "), allow it. The check goes on once you answer."
+
 -- state -> { level, status text, next step } ("%s" = provider label)
 M.STATES = {
     idle = { "info", "Not checked yet.", "Click Check again." },
-    searching = { "info", "Looking for the MeepleMesh Connector on this computer...", "" },
+    searching = { "info", "Looking for the MeepleMesh Connector on this computer...", M.NETWORK_HINT },
     not_running = { "warning", "The Connector is not running yet.",
         "Follow steps 1 and 2 below. This panel checks again every few seconds." },
     tts_blocked = { "error", "Tabletop Simulator blocked the connection to the Connector on this computer.",
@@ -78,7 +84,7 @@ M.STATES = {
     no_key = { "warning", "The Connector is running, but no API key is saved yet.",
         "Step 3: in the Connector page in your web browser, choose your provider, paste your key and click "
             .. "Save. If you closed the page, copy the address below into your browser." },
-    checking = { "info", "Connector found. Checking your key with %s...", "" },
+    checking = { "info", "Connector found. Checking your key with %s...", M.NETWORK_HINT },
     key_rejected = { "error", "%s rejected the API key saved in the Connector.",
         "Copy a fresh key from your provider's website, paste it on the Connector page (address below) "
             .. "and click Save. This panel notices the new key by itself." },

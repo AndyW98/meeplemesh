@@ -46,6 +46,7 @@ M.IDS = {
     key_warning = "mm_key_warning",
     test = "mm_test",
     test_status = "mm_test_status",
+    test_hint = "mm_test_hint",
     start_status = "mm_start_status",
 }
 
@@ -74,7 +75,7 @@ M.KEY_WARNING_ENABLED = "Warning: this field is NOT masked. The key is kept in m
 
 M.CLASS_HINTS = {
     invalid_config = "Check the settings above.",
-    network = "Is the server running and the URL right?",
+    network = "Is the server running, the URL right and TTS's Network access prompt allowed?",
     timeout = "No answer in time. Try a longer timeout.",
     auth = "The endpoint rejected the credentials.",
     rate_limit = "Rate limited by the provider. Wait and retry.",
@@ -85,6 +86,30 @@ M.CLASS_HINTS = {
 }
 
 local MAX_STATUS = 200
+
+--- "host:port" of an http(s) URL, for telling the host which address TTS
+-- asks about (the port defaults to 80/443). nil if the URL has no host.
+function M.endpoint_label(url)
+    if type(url) ~= "string" then return nil end
+    local scheme, authority = url:match("^(%a[%w+.-]*)://([^/?#]+)")
+    if not authority then return nil end
+    authority = authority:gsub("^.*@", "") -- never show user:password@
+    if authority == "" then return nil end
+    if authority:match(":%d+$") then return authority end
+    local port = scheme:lower() == "https" and "443" or "80"
+    return authority .. ":" .. port
+end
+
+--- Hint shown while a connection test is pending (#58). TTS (v20.0.2 beta)
+-- can hold a script's web request until the host answers its separate
+-- "Network access" prompt, and the Lua API exposes no state for that wait
+-- (WebRequest has only is_done / is_error / error; audit WR-22), so the
+-- hint is conditional.
+function M.network_hint(label)
+    local where = label or "this address"
+    return "Still waiting? If Tabletop Simulator shows a \"Network access\" prompt, allow " .. where
+        .. " there. The test goes on once you answer."
+end
 
 -- Secrets live here, keyed weakly by controller, so they are not reachable
 -- by walking or serializing the controller table.
@@ -484,6 +509,9 @@ function Controller:desired()
     set(d, IDS.test, "interactable", bool(self.test.state ~= "testing"))
     set(d, IDS.test_status, "value", self.test.text)
     set(d, IDS.test_status, "color", M.COLORS[self.test.level] or M.COLORS.info)
+    local testing = self.test.state == "testing"
+    set(d, IDS.test_hint, "active", bool(testing))
+    set(d, IDS.test_hint, "value", testing and M.network_hint(M.endpoint_label(cfg.base_url)) or "")
 
     for _, name in ipairs(self.seat_list) do
         local ids, seat = M.seat_ids(name), cfg.seats[name]
