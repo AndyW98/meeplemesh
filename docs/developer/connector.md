@@ -90,7 +90,7 @@ TTS (host Lua) --http://127.0.0.1:47326/p/openai/v1/chat/completions--> Connecto
 | Method and path | Used by | Returns |
 | --- | --- | --- |
 | `GET /meeplemesh/status` | TTS (polling) | `app`, `api` (1), `version`, `default_provider`, `providers[]` (`id`, `label`, `key_configured`, `default_model`, `upstream_host`, `last_problem`), `key_store`, `settings_url`, `usage`, `limits`. **Never a key.** |
-| `GET /meeplemesh/check?provider=ID[&fresh=1]` | TTS | `result`: `ok`, `unverified` (provider has no model list), `no_key`, `key_rejected`, `unreachable`, `timeout`, `provider_error`, `unknown_provider`; cached 20 s |
+| `GET /meeplemesh/check?provider=ID[&fresh=1]` | TTS | `result`: `ok`, `unverified` (provider has no model list), `no_key`, `key_rejected`, `unreachable`, `timeout`, `provider_error`, `unknown_provider`; cached 20 s. The key is tested with the provider's `GET /models`, except OpenRouter, whose model list needs no key: there `GET /key` is asked first (401 means `key_rejected`) |
 | `GET /meeplemesh/models?provider=ID` | TTS | sorted model ids from the provider's `GET /models` (max 300) |
 | `GET /meeplemesh/rules/status` | TTS | `loaded`, `name`, `sections`, `bytes`; `loaded: false` and zero values when no rulebook is loaded |
 | `GET /meeplemesh/rules/search?q=WORDS[&limit=N]` | TTS | `sections[]` (`id`, `heading`, `text`, `score`), `total_sections`; 404 `no_rulebook`, 400 `bad_query` (empty `q`) |
