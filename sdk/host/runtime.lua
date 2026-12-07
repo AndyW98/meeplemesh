@@ -434,10 +434,17 @@ function Runtime:on_player_change_color()
     self:after_ui()
 end
 
---- A TTS object event (kind is the handler name, e.g. "onObjectDrop").
-function Runtime:on_object_event(kind, player_color, object)
+--- A TTS object event (kind is the handler name, e.g. "onObjectDrop";
+-- extra event arguments follow the object, e.g. the old GUID of
+-- onObjectStateChange).
+function Runtime:on_object_event(kind, player_color, object, ...)
     local game = self.game
-    if game and game.on_object_event then game.on_object_event(kind, player_color, object) end
+    if game and game.on_object_event then game.on_object_event(kind, player_color, object, ...) end
+end
+
+--- The running game instance (for tests and host controls), or nil.
+function Runtime:current_game()
+    return self.game
 end
 
 -- XML UI event handlers. TTS passes (player, value, id); the panel ignores
