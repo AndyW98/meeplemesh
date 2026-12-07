@@ -67,8 +67,12 @@ to the provider you chose.
    type a default model and set limits, and click **Save**. The page then
    shows "Key saved"; the key is never shown again.
 6. **Go back to Tabletop Simulator.** The guide finds the Connector by itself
-   within a few seconds and says **Connected**. Pick a provider and model if
-   you want, click **Test connection**, then **Done**.
+   within a few seconds and says **Connected**. Pick a provider if you want.
+   To pick a model, click the **Model** button: a list of the provider's
+   models opens, eight at a time. Type part of a name in the search box (for
+   example `claude`, or `llama free` for models whose names hold both words)
+   and press **Enter**; use **Previous** and **Next** to page, and click a
+   model to choose it. Then click **Test connection**, then **Done**.
 
 Next time, just start the Connector before playing (or tick **Start the
 Connector when I log in** on its page). When you open the guide again it goes
