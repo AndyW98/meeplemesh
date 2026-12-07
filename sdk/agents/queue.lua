@@ -22,8 +22,16 @@
 --     waits for a human (submit_human) or a retry; other seats continue, so
 --     the queue never hangs.
 --   * Prompts are built only by sdk/security/observation.lua from
---     adapter.observe(seat) and adapter.legalActions(seat). Nothing here takes
---     a state table.
+--     adapter.observe(seat) and, when present, adapter.legalActions(seat).
+--     Nothing here takes a state table.
+--   * Adapter contract (issue #64: game-agnostic by default): observe(seat)
+--     and apply(envelope) ("carry out the action") are REQUIRED;
+--     legalActions(seat) and validate(seat, envelope, revision) are OPTIONAL
+--     adapter features. Without validate, an action (model or human) is
+--     checked only against the seat's action schema (sdk/providers/schema,
+--     again here even though the provider checks it too) and the structural
+--     checks below (revision, idempotency); it is then applied and recorded.
+--     Illegal moves are for the humans at the table to dispute.
 --   * The optional rules_for(seat, { id, kind, instruction }) hook (issue #9)
 --     may return bounded rulebook excerpts, a list of { heading?, text }. The
 --     hook sees only the seat and those decision fields, never the state or
@@ -41,6 +49,7 @@ local agent_log = require("sdk.agents.log")
 local observation = require("sdk.security.observation")
 local redact = require("sdk.security.redact")
 local codec = require("sdk.providers.codec")
+local schema_mod = require("sdk.providers.schema")
 
 local M = {}
 
@@ -72,7 +81,8 @@ local function default_clock()
 end
 
 --- New queue. Returns (queue) or raises on a programming error.
--- options: adapter (observe, legalActions, validate, apply), revision
+-- options: adapter (observe and apply required; legalActions and validate
+-- optional, see the contract above), revision
 -- (get/bump/set; see sdk/state/revision.lua), on_event(event) (optional),
 -- log (sdk/agents/log.lua instance, optional), timer ({ after(seconds, fn) -> id,
 -- cancel(id) }, default TTS Wait; false = no decision timeouts), clock() (seconds, default Time.time/os.time),
@@ -82,8 +92,12 @@ function M.new(options)
     options = options or {}
     local adapter = options.adapter
     assert(type(adapter) == "table", "queue needs an adapter")
-    for _, f in ipairs({ "observe", "legalActions", "validate", "apply" }) do
+    for _, f in ipairs({ "observe", "apply" }) do
         assert(type(adapter[f]) == "function", "adapter needs " .. f .. "()")
+    end
+    for _, f in ipairs({ "legalActions", "validate" }) do
+        assert(adapter[f] == nil or type(adapter[f]) == "function",
+            "adapter " .. f .. " must be a function or absent")
     end
     local timer = options.timer
     if timer == nil then timer = default_timer() elseif timer == false then timer = nil end
@@ -415,7 +429,7 @@ function Queue:on_result(tag, result)
     end
     self:note(d, "reply", { request_id = tag.request_id, latency_ms = latency, source = result.source })
     local envelope = envelope_of(d, result.action)
-    local ok, valid, reason = pcall(self.adapter.validate, d.seat, envelope, d.expected_revision)
+    local ok, valid, reason = self:check(d, envelope)
     if not ok then
         self:await_human(d, "validate_failed")
         return
@@ -425,6 +439,24 @@ function Queue:on_result(tag, result)
         return
     end
     self:commit(d, envelope, "model")
+end
+
+-- Check an envelope before commit. With adapter.validate: exactly the old
+-- behaviour (validate decides). Without it (generic mode): only the seat's
+-- action schema. Returns (ok, valid, reason) like pcall(validate, ...):
+-- ok == false means the check itself raised.
+function Queue:check(d, envelope)
+    if self.adapter.validate then
+        return pcall(self.adapter.validate, d.seat, envelope, d.expected_revision)
+    end
+    local s = self.sessions[d.seat]
+    local ok, valid, problems = pcall(schema_mod.validate, s.schema, envelope.params)
+    if not ok then return false end
+    if not valid then
+        return true, false, "the action does not match the action schema: "
+            .. tostring(type(problems) == "table" and problems[1] or "invalid")
+    end
+    return true, true
 end
 
 local function feedback_text(reason)
@@ -575,7 +607,8 @@ function Queue:await_human(d, reason)
 end
 
 --- Apply a human decision for `decision_id` (awaiting a human, or pending:
--- manual override). The action is validated against the CURRENT revision.
+-- manual override). The action is validated against the CURRENT revision
+-- (by adapter.validate when present, else only against the action schema).
 -- Returns true, or false plus a reason ("unknown_decision", "in_flight",
 -- "invalid", "stale", "duplicate", "apply_failed", ...). On "invalid" the
 -- decision keeps waiting.
@@ -589,7 +622,7 @@ function Queue:submit_human(decision_id, params)
     d.expected_revision = self.revision:get()
     d.idempotency_key = d.seat .. ":" .. d.id .. ":r" .. tostring(d.expected_revision)
     local envelope = envelope_of(d, copy)
-    local ok, valid, reason = pcall(self.adapter.validate, d.seat, envelope, d.expected_revision)
+    local ok, valid, reason = self:check(d, envelope)
     if not ok then return false, "validate_failed" end
     if not valid then return false, "invalid", reason end
     local s = self.sessions[d.seat]
