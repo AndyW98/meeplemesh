@@ -184,6 +184,14 @@ describe("sdk/agents/queue", function()
             assert.equal("awaiting_human", w.queue:decision_state(id2))
         end)
 
+        it("names a rate limit when the last failure was HTTP 429", function()
+            local id = w.queue:enqueue({ seat = "Red" })
+            p.fail(1, "rate_limit")
+            p.fail(2, "rate_limit")
+            assert.equal("awaiting_human", w.queue:decision_state(id))
+            assert.equal("rate_limited", w.events_of("awaiting_human")[1].reason)
+        end)
+
         it("hands off to a human when the adapter raises", function()
             w.adapter.observe = function() error("boom") end
             local id = w.queue:enqueue({ seat = "Red" })

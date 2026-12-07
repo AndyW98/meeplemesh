@@ -206,8 +206,11 @@ describe("sdk.ui.connect_flow (Connect a model)", function()
         -- model list from the Connector
         respond("/meeplemesh/models", { response_code = 200, text = '{"models":["gpt-a","gpt-test","gpt-z"]}' })
         panel:on_click(host, "mm_flow_model")
+        assert.equal("true", attr("mm_flow_model_picker", "active"))
+        panel:on_click(host, "mm_flow_model_opt_3")
         assert.equal("gpt-z", panel.config.model)
-        assert.equal("Model: gpt-z", attr("mm_flow_model", "text"))
+        assert.equal("false", attr("mm_flow_model_picker", "active"))
+        assert.equal("Model: gpt-z  (choose)", attr("mm_flow_model", "text"))
         -- connected: polling stops
         local n = #env.requests
         env.wait:advance(30)
@@ -215,6 +218,55 @@ describe("sdk.ui.connect_flow (Connect a model)", function()
         -- nothing in the panel or the saved state looks like a key
         local saved = JSON.encode({ panel:saved(), flow:saved() })
         assert.is_nil(saved:lower():find("key", 1, true))
+    end)
+
+    it("model picker: search on Enter, pages of eight, current model highlighted", function()
+        panel:on_click(host, "mm_connect_open")
+        panel:on_click(host, "mm_flow_choose_cloud")
+        connector_at(47326, WITH_KEY)
+        check_result("ok")
+        local ids = {}
+        for i = 1, 20 do ids[#ids + 1] = string.format('"vendor/model-%02d"', i) end
+        ids[#ids + 1] = '"anthropic/claude-x"'
+        ids[#ids + 1] = '"anthropic/claude-y:free"'
+        respond("/meeplemesh/models", { response_code = 200, text = '{"models":[' .. table.concat(ids, ",") .. "]}" })
+        assert.equal("false", attr("mm_flow_model_picker", "active"))
+        panel:on_click(host, "mm_flow_model")
+        assert.equal("true", attr("mm_flow_model_picker", "active"))
+        assert.equal("Model: gpt-test  (close list)", attr("mm_flow_model", "text"))
+        assert.equal("1-8 of 22 models (page 1 of 3)", values.mm_flow_model_count)
+        assert.equal("false", attr("mm_flow_model_prev", "interactable"))
+        panel:on_click(host, "mm_flow_model_next")
+        assert.equal("9-16 of 22 models (page 2 of 3)", values.mm_flow_model_count)
+        assert.equal("vendor/model-09", attr("mm_flow_model_opt_1", "text"))
+        assert.equal("true", attr("mm_flow_model_prev", "interactable"))
+
+        panel:on_end_edit(host, "  CLAUDE ", "mm_flow_model_search")
+        assert.equal('1-2 of 2 models matching "CLAUDE"', values.mm_flow_model_count)
+        assert.equal("anthropic/claude-x", attr("mm_flow_model_opt_1", "text"))
+        assert.equal("false", attr("mm_flow_model_opt_3", "active"))
+        assert.equal("false", attr("mm_flow_model_next", "interactable"))
+        panel:on_end_edit(host, "claude free", "mm_flow_model_search")
+        assert.equal("anthropic/claude-y:free", attr("mm_flow_model_opt_1", "text"))
+        panel:on_click(host, "mm_flow_model_opt_1")
+        assert.equal("anthropic/claude-y:free", panel.config.model)
+        assert.equal("false", attr("mm_flow_model_picker", "active"))
+
+        panel:on_click(host, "mm_flow_model")
+        assert.equal(connect_flow.PICKER_CURRENT, attr("mm_flow_model_opt_1", "textColor"))
+        panel:on_end_edit(host, "nothing-like-this", "mm_flow_model_search")
+        assert.truthy(values.mm_flow_model_count:find("No model matches", 1, true))
+        assert.equal("false", attr("mm_flow_model_opt_1", "active"))
+        panel:on_click(host, "mm_flow_model_opt_1") -- an empty row does nothing
+        assert.equal("anthropic/claude-y:free", panel.config.model)
+    end)
+
+    it("filter_models matches every word, case-insensitively, as plain text", function()
+        local list = { "openai/gpt-4o", "anthropic/claude-3.5", "meta/llama-3:free", "x/a.b" }
+        assert.same(list, connect_flow.filter_models(list, ""))
+        assert.same({ "meta/llama-3:free" }, connect_flow.filter_models(list, "LLAMA free"))
+        assert.same({ "x/a.b" }, connect_flow.filter_models(list, "a.b"))
+        assert.same({}, connect_flow.filter_models(list, "%"))
     end)
 
     it("switching provider re-checks and uses that provider's path and default model", function()

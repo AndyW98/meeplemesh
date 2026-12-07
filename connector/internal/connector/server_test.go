@@ -260,6 +260,22 @@ func TestOpenRouterCheckVerifiesTheKey(t *testing.T) {
 	}
 }
 
+func TestParseModelIDsKeepsLargeLists(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"data":[`)
+	for i := 0; i < MaxModels+5; i++ {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(`{"id":"vendor/model-` + strconv.Itoa(100000+i) + `"}`)
+	}
+	b.WriteString(`]}`)
+	got := parseModelIDs([]byte(b.String()))
+	if len(got) != MaxModels || got[0] != "vendor/model-100000" {
+		t.Fatalf("got %d ids, first %q", len(got), got[0])
+	}
+}
+
 func TestModelsList(t *testing.T) {
 	f := newFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":[{"id":"b"},{"id":"a"},{"id":"bad\u0001"},{"id":"a"},{"id":""}]}`)

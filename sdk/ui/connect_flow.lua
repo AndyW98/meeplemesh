@@ -51,9 +51,38 @@ M.IDS = {
     test_status = "mm_flow_test_status",
     done = "mm_flow_done",
     back = "mm_flow_back",
+    -- Model picker: a search field and a page of matching models.
+    picker = "mm_flow_model_picker",
+    search = "mm_flow_model_search",
+    picker_count = "mm_flow_model_count",
+    picker_prev = "mm_flow_model_prev",
+    picker_next = "mm_flow_model_next",
 }
 
+--- Rows in one page of the model picker; the option buttons are mm_flow_model_opt_1..N.
+M.PICKER_ROWS = 8
+for i = 1, M.PICKER_ROWS do M.IDS["model_opt_" .. i] = "mm_flow_model_opt_" .. i end
+
+--- Models whose id holds every word of the query (case-insensitive, plain text).
+function M.filter_models(list, query)
+    local words = {}
+    for w in tostring(query or ""):lower():gmatch("%S+") do words[#words + 1] = w end
+    local out = {}
+    for _, id in ipairs(list or {}) do
+        local lower, ok = id:lower(), true
+        for _, w in ipairs(words) do
+            if not lower:find(w, 1, true) then
+                ok = false
+                break
+            end
+        end
+        if ok then out[#out + 1] = id end
+    end
+    return out
+end
+
 M.COLORS = { error = "#FF6B6B", warning = "#FFC857", ok = "#8BE28B", info = "#CCCCCC" }
+M.PICKER_TEXT, M.PICKER_CURRENT = "#E6E9EF", "#8AB4F8" -- picker rows; the current model in accent
 
 M.STEPS = {
     "1. Get the MeepleMesh Connector. Copy this address into your web browser and download the "
@@ -127,9 +156,21 @@ function M.new(opts)
     self.provider = type(saved.provider) == "string" and saved.provider:match("^[%w_%-]+$") and saved.provider or nil
     self.status = nil
     self.models = {}
+    self.picker_open = false
+    self.search = ""
+    self.page = 1
     self.checked_for = nil
     self.message = nil
     return self
+end
+
+--- The models matching the search, and the page clamped to them.
+function Flow:picker_page()
+    local matches = M.filter_models(self.models, self.search)
+    local pages = math.max(1, math.ceil(#matches / M.PICKER_ROWS))
+    if self.page > pages then self.page = pages end
+    if self.page < 1 then self.page = 1 end
+    return matches, pages
 end
 
 --- Non-secret state for onSave.
@@ -355,6 +396,30 @@ local function cycle(list, current)
     return list[1]
 end
 
+-- Model picker clicks. Returns true when id was one of its controls.
+function Flow:on_picker_click(ctrl, id)
+    local IDS = M.IDS
+    if id == IDS.model then
+        self.picker_open = #self.models > 0 and not self.picker_open
+        self.page = 1
+    elseif id == IDS.picker_prev then
+        self.page = self.page - 1
+    elseif id == IDS.picker_next then
+        self.page = self.page + 1
+    else
+        local row = tonumber(tostring(id):match("^mm_flow_model_opt_(%d+)$"))
+        if not row then return false end
+        local matches = self:picker_page()
+        local choice = matches[(self.page - 1) * M.PICKER_ROWS + row]
+        if choice then
+            self.chosen_model = choice
+            self.picker_open = false
+            ctrl:update_connection({ model = choice })
+        end
+    end
+    return true
+end
+
 function Flow:on_click(ctrl, _player, id)
     local IDS = M.IDS
     if id == IDS.open then
@@ -392,16 +457,14 @@ function Flow:on_click(ctrl, _player, id)
             self.provider = nxt
             self.chosen_model = nil
             self.models = {}
+            self.picker_open = false
+            self.page = 1
             self.checked_for = nil
             self.state = "checking"
             self:poll(ctrl, false)
         end
-    elseif id == IDS.model then
-        local nxt = cycle(self.models, ctrl.config.model)
-        if nxt then
-            self.chosen_model = nxt
-            ctrl:update_connection({ model = nxt })
-        end
+    elseif self:on_picker_click(ctrl, id) then
+        return
     elseif id == IDS.test then
         ctrl:start_test()
     end
@@ -495,14 +558,43 @@ function Flow:render(ctrl, d)
     set(d, IDS.provider, "text", "Provider: " .. self:provider_label(self.provider))
     local model = ctrl.config.model ~= "" and ctrl.config.model or "(none)"
     if #self.models > 0 then
-        set(d, IDS.model, "text", "Model: " .. model)
+        set(d, IDS.model, "text", "Model: " .. model .. (self.picker_open and "  (close list)" or "  (choose)"))
     else
         set(d, IDS.model, "text", "Model: " .. model .. " (type another in settings)")
     end
     set(d, IDS.model, "interactable", bool(#self.models > 0))
+    self:render_picker(ctrl, d, connected)
     set(d, IDS.test, "interactable", bool(connected and ctrl.test.state ~= "testing"))
     set(d, IDS.test_status, "value", connected and ctrl.test.text or "")
     set(d, IDS.test_status, "color", M.COLORS[ctrl.test.level] or M.COLORS.info)
+end
+
+-- The model picker: shown while connected with a model list and opened by the Model button.
+function Flow:render_picker(ctrl, d, connected)
+    local IDS = M.IDS
+    local open = connected and self.picker_open and #self.models > 0
+    set(d, IDS.picker, "active", bool(open))
+    set(d, IDS.search, "text", self.search)
+    local matches, pages = self:picker_page()
+    local first = (self.page - 1) * M.PICKER_ROWS
+    for i = 1, M.PICKER_ROWS do
+        local id = IDS["model_opt_" .. i]
+        local choice = matches[first + i]
+        set(d, id, "active", bool(open and choice ~= nil))
+        set(d, id, "text", choice or "")
+        set(d, id, "textColor", choice == ctrl.config.model and M.PICKER_CURRENT or M.PICKER_TEXT)
+    end
+    local count
+    if #matches == 0 then
+        count = "No model matches \"" .. self.search .. "\". Change the search and press Enter."
+    else
+        count = string.format("%d-%d of %d models", first + 1, math.min(first + M.PICKER_ROWS, #matches), #matches)
+        if self.search:match("%S") then count = count .. " matching \"" .. self.search .. "\"" end
+        if pages > 1 then count = count .. string.format(" (page %d of %d)", self.page, pages) end
+    end
+    set(d, IDS.picker_count, "value", count)
+    set(d, IDS.picker_prev, "interactable", bool(self.page > 1))
+    set(d, IDS.picker_next, "interactable", bool(self.page < pages))
 end
 
 --- The section table for controller:add_section().
@@ -514,7 +606,13 @@ function Flow:section()
         render = function(ctrl, d) flow:render(ctrl, d) end,
         -- The address fields are read-only; if TTS lets text change anyway, put
         -- it back on the next render.
-        on_end_edit = function(ctrl, _player, _value, id)
+        -- The search field filters the model list when the host presses Enter or
+        -- clicks away (onEndEdit; TTS has no safe per-keystroke event, audit UI-4).
+        on_end_edit = function(ctrl, _player, value, id)
+            if id == M.IDS.search then
+                flow.search = tostring(value or ""):match("^%s*(.-)%s*$"):sub(1, 100)
+                flow.page = 1
+            end
             ctrl.applied[id .. "\0text"] = nil
         end,
     }
