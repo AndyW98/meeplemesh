@@ -27,5 +27,5 @@ place, never redistributed.
 - [Agent development instructions](https://github.com/AndyW98/meeplemesh/blob/main/AGENTS.md)
 
 Goals: mixed human/AI seats, private observations, diplomacy, save/resume, local and cloud models,
-reusable game adapters. No mandatory external game server. Optional credential proxy for hosted
+optional game adapters. No mandatory external game server. Optional credential proxy for hosted
 providers.
