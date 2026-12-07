@@ -55,9 +55,6 @@ progress. The result shows "Connected to `<model>` in `<n>` ms" or "Failed
 (`<class>`)" with a hint. The classes are: `invalid_config`, `network`,
 `timeout`, `auth`, `rate_limit`, `server`, `malformed`, `empty`, `refusal`.
 
-> Until the provider module (#3) is wired in, the button reports "Connection
-> test is not available in this build".
-
 ## Assign seats
 
 The **Seats** list has one row per player colour (White, Brown, Red, Orange,
@@ -86,9 +83,9 @@ affected.
 When an AI-run game refuses a move a human made on the table, the move can
 wait for you instead of being undone at once. The panel then shows a
 **Disputed moves** section with **Accept** (keep the move; as host you decide)
-and **Revert** (move the piece back). This only appears once a game adapter is
-installed. **No game adapter is wired into the Global script in this version
-yet, so the section stays hidden.** Disputed moves are kept in memory only and
+and **Revert** (move the piece back). It appears whenever a disputed move is
+waiting; tic-tac-toe uses it (see
+[Play tic-tac-toe](play-tictactoe.md#when-a-move-is-not-allowed)). Disputed moves are kept in memory only and
 are not saved with the game.
 
 ## What is saved
