@@ -58,6 +58,7 @@ only exercised in a Linux container against local stand-ins (see
 | P06 | `p06_webrequest_size_stream.lua` | `probe_server.py` | WR-14, WR-15 |
 | P07 | `p07_ui_privacy.lua` | ideally a second client; `scan_save.py` | UI-1..UI-9, UI-11, SEC-1..SEC-4 |
 | P08 | `p08_editor_bridge.lua` + `editor_bridge_probe.py` | nothing else listening on 39998 | EE-5, EE-6, EE-9 |
+| P11 | `p11_object_census.lua` (**object script**, run inside a local copy of an existing mod) + optional `census_receiver.py` | the mod loaded in a local save | #13 census; object API calls used by #14–#16 (unverified from the cloud session); first object-script check for #66 |
 | P09 | `p09_open_url.lua` (added by #37) | a web browser | URL-1..URL-4 (below) |
 | P10 | `p10_object_events.lua` (added by #7) | ideally a second client (EVT-18) | EVT-15, EVT-16, OBJ-5, OBJ-6, OBJ-11, OBJ-13, EVT-18 (below) |
 | M1 | manual | - | TTS version and branch for every result |
@@ -194,3 +195,15 @@ In the agent container (Linux, no TTS), on 2026-12-06:
   names, GUIDs and lengths. This is a **mocked** test, not evidence about TTS.
 - `scan_save.py` was run on a small hand-written JSON file and reported marker
   paths without values (mocked).
+
+## P11: object metadata census (issue #13)
+
+P11 runs as an **object script**, so it can be used inside an existing Workshop mod (in a local
+copy) without replacing the mod's Global script. Steps are at the top of
+`p11_object_census.lua`. It prints **counts only** to chat; the full per-object dump (which names
+hidden cards) goes either to `census_receiver.py` (saved under `build/probes/`, git-ignored) or to
+the System Console via `log()`. Keep the dump private: never commit it or paste it into an issue.
+
+| Date | TTS version/branch | Workshop mod (ID, update date) | Summary lines | Result |
+| --- | --- | --- | --- | --- |
+| | | | | not yet run |
