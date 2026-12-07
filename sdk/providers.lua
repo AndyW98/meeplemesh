@@ -61,8 +61,8 @@ end
 local function now()
     if clock then return clock() end
     local time = rawget(_G, "Time")
-    local now = tts_api.field(time, "time") -- Time is userdata in TTS
-    if type(now) == "number" then return now end
+    local seconds = tts_api.field(time, "time") -- Time is userdata in TTS
+    if type(seconds) == "number" then return seconds end
     return os.time()
 end
 
