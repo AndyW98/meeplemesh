@@ -8,7 +8,7 @@ local tts_ui = require("tts_ui")
 local mock_ui = require("tests.spec.ui.mock_xml_ui")
 
 local HANDLERS = { "onLoad", "onSave", "onDestroy", "onPlayerConnect", "onPlayerDisconnect", "onPlayerChangeColor",
-    "onObjectDrop", "onObjectStateChange", "mmUiClick", "mmUiEndEdit", "mmUiKeyEndEdit" }
+    "onObjectDrop", "onObjectStateChange", "onChat", "mmUiClick", "mmUiEndEdit", "mmUiKeyEndEdit" }
 
 local function read(path)
     local fh = assert(io.open(path, "rb"))
@@ -162,5 +162,26 @@ describe("mod/controller.lua (mocked TTS)", function()
         assert.is_nil(text:find(key, 1, true))
         for _, line in ipairs(env.printed) do assert.is_nil(line:find(key, 1, true)) end
         for _, entry in ipairs(env.logged) do assert.is_nil(tostring(entry.value):find(key, 1, true)) end
+    end)
+
+    it("routes players' chat commands to generic mode and leaves the message alone (onChat UNVERIFIED, #16)",
+        function()
+            boot()
+            _G.onLoad("")
+            assert.is_nil(_G.onChat("!object", guest)) -- nothing returned: the message stays, other handlers run
+            local last = env.broadcast[#env.broadcast]
+            assert.equal("Red", last.to)
+            assert.equal("[MeepleMesh] There is no AI move to object to.", last.message)
+            local before = #env.broadcast
+            assert.is_nil(_G.onChat("good game", guest))
+            assert.equal(before, #env.broadcast)
+        end)
+
+    it("shows the generic-game window in the merged UI for the host only", function()
+        boot()
+        _G.onLoad("")
+        local root = mock_ui.find(global_ui.list, "mm_gen_root")
+        assert.equal("Host", root.attributes.visibility)
+        assert.equal("true", global_ui.attributes.mm_gen_root.active)
     end)
 end)

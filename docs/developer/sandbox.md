@@ -13,13 +13,15 @@ not yet checked in TTS; **in progress** = not built yet.
 
 !!! warning "Status"
     * Everything here is **mocked**. Nothing in `sdk/sandbox/` has run in TTS.
-    * `apply` of the generic adapter is a **stub** that returns
-      `false, "not implemented"`: the AI can look at a table but cannot move
-      anything yet. Generic physical actions are issue **#16, in progress**.
-    * The object-hosted controller that would run this next to an existing
-      mod's own Global script is issue **#66, in progress**.
-    * `mod/global.lua` does not use `sdk/sandbox` yet. In a TTS save today only
-      the tic-tac-toe adapter runs.
+    * Generic physical actions (#16) are built: the adapter checks an action
+      structurally and carries it out through `execute.live_exec()`
+      (UNVERIFIED TTS calls, see `sdk/sandbox/README.md`).
+    * They are **wired** into the controller object (`mod/controller.lua`,
+      #66) through `sdk/host/generic_mode.lua`; see
+      [Wiring in the controller](#wiring-in-the-controller). Not yet checked
+      in TTS.
+    * `mod/global.lua` (the Global install) does not use `sdk/sandbox`: it runs
+      the tic-tac-toe adapter only.
 
 ## The pipeline
 
@@ -123,8 +125,10 @@ actions.
 
 ### Across save and load
 
-* `adapter.serialize()` returns `{ version = 1, handles = ... }`: handles,
-  aliases and GUIDs only. Names of private objects are never in it, because
+* `adapter.serialize()` returns `{ version = 2, handles = ..., questions,
+  answered, allowed_buttons, ... }` (version 1, handles only, still loads):
+  handles, aliases and GUIDs, the filtered question texts, the humans'
+  answers and the allowed buttons. Names of private objects are never in it, because
   private objects never had name-based handles. `adapter.restore(data)` is
   strict and rejects anything malformed without changing the adapter.
 * `adapter.on_state_change(old_guid, new_guid)` rebinds a handle when TTS
@@ -134,8 +138,8 @@ actions.
   records.
 * **UNVERIFIED (audit OBJ-5):** whether TTS keeps GUIDs across save and load.
   If it assigns new ones, restored handles point at dead GUIDs and the
-  objects get new handles on the next read. Nothing wires `serialize` into
-  `onSave` yet.
+  objects get new handles on the next read. Generic mode saves `serialize()`
+  in the controller's `onSave` (section `sandbox`).
 
 ## Bounded output
 
@@ -177,15 +181,37 @@ Documented in the audit and not UNVERIFIED: GUIDs (OBJ-1, OBJ-2), container
 `Player.getHandObjects` (UI-10: a script can read every hand, which is why
 filtering is done here).
 
+## Wiring in the controller
+
+`sdk/host/generic_mode.lua` is the controller's game mode for
+`sdk/host/runtime.lua` (#16, #66). Everything is mocked: unit and end-to-end
+specs in `tests/spec/host/generic_mode_spec.lua`, and a headless run in
+`make harness` (`tests/harness/generic.lua`: two AI seats on the synthetic
+fake table through `mod/controller.lua`, scripted seeded model, objections,
+reverts, a question across save/load, privacy checks, run twice for
+determinism). No real census is replayed.
+
+| Piece | How it is wired |
+| --- | --- |
+| Adapter | `sandbox.new` with `exec = execute.live_exec()`, one suppression guard, `event_log = state:log()` (a memory-only `sdk/state` state) and `active_seat` from the host's turn control |
+| Queue seats | `schema = actions.SCHEMA`, `system_prompt = actions.system_prompt()`, decision kind `turn` for the active seat; queue revision = the state's counter |
+| Whose turn | Host-only window (Next seat / No one). The active AI seat acts again after each move; `end_turn` / `pass` hands the turn to the next seat that is not Empty; at most 8 actions per turn until the host presses Continue |
+| Start AI | The queue starts paused on every load (D15); nothing is sent before Start AI. Start AI / Retry skip a decision whose question is open (`g.hold_retry`) |
+| Announcements | `on_announce` audience `all` -> `printToAll` (public facts only, SA-11), `host` -> `print` (UI-8). Move lines end with "(to object, type !object N)" |
+| Objections | `adapter.dispute_hooks()` -> `sdk/board/adjudicate`; the existing Disputed moves section shows them. Host: Object in the window; any player: chat `!object [N]` (`onChat`, UNVERIFIED in an object script). The AI pauses until the disputes are settled |
+| Questions | `on_question` -> host chat and the window; answer field / Skip, or chat `!answer [Seat] text` for questions to the table; then `queue:retry(decision_id)` |
+| Buttons | Find buttons lists buttons of public objects (`handle: label`); Allow / Allowed calls `allow_button` / `disallow_button` |
+| Rulebook (#9, #15) | The queue's `rules_for` hook (`sdk/connector/rules` lookup on the Connector port of the panel settings), only in Connector mode. Topic: the seat's last question, else "turn"; never game words or the seat's private view. No rulebook: no excerpts, no error |
+| Save | `sandbox` (serialize v2) and `generic` (`{ version, active, actions }`) sections, through the secret-safe `sdk/host/save.lua`. Moves, disputes and the event log are memory-only |
+
+Runtime contract additions (optional for any game mode, unused by
+tic-tac-toe): `g.rules_for`, `g.hold_retry(decision_id)`,
+`g.awaiting_text(event)`, `g.on_chat(message, colour)`, and
+`g.on_applied(event)` now receives the queue's `applied` event.
+
 ## In progress, not built
 
-* **Generic physical actions (#16):** move, rotate, flip, draw, play, group,
-  containers, controls, pass, ask. Until then `apply` returns
-  `false, "not implemented"`, and a decision made with this adapter goes to
-  the human hand-off ([Agent queue](agents.md#human-hand-off)).
-* **Controller (#66):** how the sandbox runs inside an existing mod without
-  replacing its Global script (probe P12 checks the options).
 * **Optional mapping and labels (#61):** `private_areas` and `labels` are
   accepted by `observe.lua` today, but there is no mapping file format yet.
-* **Dispute flow for generic moves:** the host-panel adjudication that exists
-  for tic-tac-toe is not connected to generic mode.
+* **In-game checks:** the controller (probe P12), `execute.live_exec()` and
+  `onChat` in an object script have not run in TTS.

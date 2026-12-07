@@ -49,11 +49,83 @@ Then [connect a model](host-setup.md#connect-a-model) and choose the AI seats as
 - **Removing it:** delete the controller object. Its panel is taken out of the Global UI; the
   mod's own UI stays as it was.
 - **Generic mode:** the controller has no rules for any game. Each AI seat sees the table through
-  that seat's own view (its own hand in full, other hands as counts, hidden zones left out). In
-  this version an AI seat cannot move pieces yet: its move is handed to the humans at the table.
-  Moving pieces and the turn controls come with the generic table actions (issue #16).
+  that seat's own view (its own hand in full, other hands as counts, hidden zones left out) and
+  plays with a small set of physical actions; see [Play in generic mode](#play-in-generic-mode).
 - **Tic-tac-toe** and other games built for MeepleMesh keep using the
   [Global install](install.md#4-paste-the-script-and-ui).
+
+## Play in generic mode
+
+!!! warning "Not yet checked in TTS"
+    Everything in this section is built and tested outside TTS only (mocked TTS functions and a
+    made-up test table). The chat commands rely on `onChat` working in an object script, which is
+    not verified yet.
+
+The controller knows no game rules. The people at the table do: an AI seat may make a move the
+rules don't allow, and then anyone can object and the host decides.
+
+### Seats and the Generic game window
+
+1. In the MeepleMesh panel, [connect a model](host-setup.md#connect-a-model) and set the AI
+   seats to **AI** (the seat rows, as usual). Seats where a person sits are **Human**.
+2. A **Generic game** window appears on the left of the host's screen (only the host sees it). You
+   can drag it, and **Hide** folds it.
+
+### Whose turn, Start AI
+
+- MeepleMesh cannot tell whose turn it is in an unknown game, so **you** say it: **Next seat**
+  gives the turn to the next seat that is not Empty, **No one** gives it to nobody. Chat tells
+  everyone whose turn it is.
+- The AI never acts before you press **Start AI**, also after loading a save. **Pause AI** stops it.
+- On its turn an AI seat takes one action at a time (move, flip, rotate, draw, play, take, put,
+  press an allowed button) and every action is announced in chat in plain words, for example
+  `[MeepleMesh] Red moved Soldier to Region 2. (to object, type !object 3)`.
+- When the AI seat ends its turn or passes, the turn goes to the next seat that is not Empty. If it
+  is a person's turn, press **Next seat** when they are done.
+- After 8 actions in one turn the AI waits: press **Continue** to let it go on, or **Next seat**.
+
+### Questions from the AI
+
+If the table or the rules are unclear, an AI seat may **ask**. Its question shows in the window
+under **AI questions**:
+
+- Type the answer in the field next to it and press Enter, or press **Skip** to let the AI decide
+  without an answer. The AI then tries its turn again with the answer in its view.
+- If the AI asked the table (not just the host), any player can answer in chat:
+  `!answer <your answer>` (or `!answer Red <your answer>` when several AI seats asked).
+- **Start AI** does not ask the model again while a question is open.
+
+### Objecting and reverting
+
+- **Any player** can object to an AI move in chat: `!object` objects to the latest AI move,
+  `!object 3` to move 3 (the number is in the move's chat line). The host can also press
+  **Object** next to a move under **Recent AI moves**.
+- The move goes to **Disputed moves** in the MeepleMesh panel, and the AI pauses. The host presses
+  **Accept** (keep it) or **Revert** (put the objects back). **Revert** in the Generic game window
+  does the same for a disputed move, or reverts a move straight away.
+- Reverting puts objects back where they were. A card drawn or taken goes back on top of its deck
+  or bag (a shuffled deck stays shuffled), and a pressed button cannot be undone: chat then asks
+  you to fix the rest by hand. After loading a save, older AI moves can no longer be objected to.
+
+### Mod buttons
+
+The AI may press a mod's buttons only if you allow them:
+
+1. Press **Find buttons** under **Mod buttons the AI may press**. It lists the buttons on public
+   objects as `<object>: <button label>` (**More** shows the next page).
+2. Press **Allow** next to a button to let the AI seats press it; press **Allowed** to forbid it
+   again. Allowed buttons are saved with the game.
+
+### Rulebook
+
+If you use the MeepleMesh Connector and gave it a rulebook, the AI seats get short excerpts that
+match their question (or the word "turn"). Without a rulebook they play without excerpts.
+
+### What the window shows
+
+- **Last AI action failed: ...**: the action could not be carried out on the table (for example an
+  object was gone). Nothing was half-done. Press **Retry AI move** or **Next seat**.
+- The AI status line says what to press next, like the tic-tac-toe panel.
 
 ## If something goes wrong
 
