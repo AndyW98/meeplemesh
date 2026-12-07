@@ -144,7 +144,7 @@
     </HorizontalLayout>
     <!-- The rows keep their own height: the content layout sizes to the rows
          (contentSizeFitter), so two active seats no longer stretch to fill the view. -->
-    <VerticalScrollView preferredHeight="168" color="#00000000" scrollbarColors="#2B323E|#3A4557|#4A5873|#1F232A" scrollSensitivity="20">
+    <VerticalScrollView preferredHeight="132" color="#00000000" scrollbarColors="#2B323E|#3A4557|#4A5873|#1F232A" scrollSensitivity="20">
       <VerticalLayout spacing="4" childForceExpandHeight="false" contentSizeFitter="vertical">
         <HorizontalLayout id="mm_seat_White" preferredHeight="30" minHeight="30" flexibleHeight="0" spacing="6" childForceExpandWidth="false">
           <Text id="mm_seat_White_label" class="mm" preferredWidth="70" alignment="MiddleLeft">White</Text>
