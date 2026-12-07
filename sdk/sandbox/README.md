@@ -11,8 +11,9 @@ flow and AI-move objections.
 
 **Does not own:** game rules (none are required), prompt building and leak
 checks (`sdk/security/observation.lua`), the decision queue (`sdk/agents`),
-the disputed-moves queue (`sdk/board/adjudicate.lua`), Global event wiring
-and the panel (`mod/global.lua`, `sdk/ui`, the next work package).
+the disputed-moves queue (`sdk/board/adjudicate.lua`), event wiring
+and the panel (`sdk/host/generic_mode.lua`, `mod/controller.lua`,
+`sdk/ui/generic_section.lua`).
 
 Status: #14, #15 and #16, unit tests **mocked** with a fake table
 (`tests/fixtures/fake_table.lua`). Nothing here has run in TTS; the TTS API
