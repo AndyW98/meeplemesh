@@ -35,7 +35,8 @@ var Catalog = []ProviderDef{
 		Headers: map[string]string{"X-Title": "MeepleMesh"},
 		Help:    "Create a key at openrouter.ai, under Keys."},
 	{ID: "custom", Label: "Other OpenAI-compatible service (HTTPS)",
-		Help: "Enter the service's base URL (it starts with https:// and usually ends in /v1)."},
+		Help: "Enter the service's base URL (it starts with https:// and usually ends in /v1). " +
+			"Changing the address deletes the saved key: paste it again with the new address."},
 }
 
 // ProviderByID returns the catalog entry or false.

@@ -64,6 +64,7 @@ nav:
       - Building an adapter: developer/adapters.md
       - Update checks: developer/update-checks.md
       - Connector: developer/connector.md
+      - Security audit (API keys): developer/security-audit.md
       - Releasing: developer/releasing.md
       - CI and Pages: developer/ci-and-pages.md
   - Product:

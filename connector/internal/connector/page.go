@@ -16,9 +16,11 @@ import (
 // Fixed messages for the page's notice line (the query parameter selects one; text from
 // the request is never reflected into the page).
 var notices = map[string]string{
-	"saved":          "Saved.",
-	"key_saved":      "Saved. Your key is stored on this computer; it is never shown again or sent to Tabletop Simulator.",
-	"forgot":         "The key was deleted from this computer.",
+	"saved":     "Saved.",
+	"key_saved": "Saved. Your key is stored on this computer; it is never shown again or sent to Tabletop Simulator.",
+	"forgot":    "The key was deleted from this computer.",
+	"key_cleared": "Saved. The service's address changed, so its saved key was deleted: " +
+		"paste the key for the new address. (A key is only ever sent to the address it was saved for.)",
 	"bad_token":      "This page is out of date (the Connector was restarted). Reload the page and try again.",
 	"autostart_fail": "Settings saved, but \"start with my computer\" could not be changed on this system.",
 	"rules_saved":    "Rulebook saved. TTS can now look up rules from it.",
@@ -232,12 +234,19 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ps := set.Providers[id]
+	// A saved key is bound to the address it was saved for (audit SA-1). Anything on
+	// this computer can read this page and its token (the token only stops other web
+	// pages), so without this a local program, or a script in any TTS mod, could point
+	// "custom" at its own server and receive the saved key with the next request.
+	addressChanged := false
 	if id == "custom" {
 		u, err := ValidateUpstreamURL(r.PostFormValue("custom_base_url"))
 		if err != nil {
 			redirect(w, r, "e_url")
 			return
 		}
+		// From "" too: a key left over from lost settings must not follow a new address.
+		addressChanged = u != ps.BaseURL
 		ps.BaseURL = u
 	}
 	model, err := ValidateModel(r.PostFormValue("default_model"))
@@ -260,12 +269,30 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 	wantAutostart := r.PostFormValue("start_with_computer") == "1"
 
 	notice := "saved"
-	if raw := r.PostFormValue("api_key"); strings.TrimSpace(raw) != "" {
-		key, err := ValidateKey(raw)
-		if err != nil {
+	raw := r.PostFormValue("api_key")
+	newKey := strings.TrimSpace(raw) != ""
+	if newKey {
+		if _, err := ValidateKey(raw); err != nil {
 			redirect(w, r, "e_key")
 			return
 		}
+	}
+	if addressChanged && !newKey && s.hasKey(id) {
+		// Delete before the new address is saved: if deleting fails, nothing changes.
+		if err := s.keys.Delete(id); err != nil {
+			s.log.Printf("settings: key store delete failed for %s", id)
+			redirect(w, r, "e_store")
+			return
+		}
+		s.mu.Lock()
+		delete(s.checks, id)
+		delete(s.lastProb, id)
+		s.mu.Unlock()
+		notice = "key_cleared"
+		s.log.Printf("settings: address changed, key deleted for %s", id)
+	}
+	if newKey {
+		key, _ := ValidateKey(raw)
 		s.red.Add(key)
 		if err := s.keys.Set(id, key); err != nil {
 			s.log.Printf("settings: key store write failed for %s", id)

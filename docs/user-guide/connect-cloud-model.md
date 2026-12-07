@@ -151,10 +151,33 @@ cannot see your bill, so also set a spending limit on your provider's website.
 - Your key never goes into Tabletop Simulator, your saves, chat or other
   players' games.
 - Only programs on your own computer can use the Connector. Other programs on
-  your computer could use it too (and spend your provider credit), so set
-  limits and don't run it on shared accounts.
+  your computer, other people logged in to it, and scripts in other Tabletop
+  Simulator mods you load could use it too (and spend your provider credit or
+  change the Connector's limits). They can't read your key. Set a spending
+  limit on your provider's website and don't run the Connector on a shared
+  computer.
+- For "Other OpenAI-compatible service", the key only ever goes to the address
+  it was saved with. If the address changes, the Connector deletes the saved
+  key and asks you to paste it again.
 - The AI requests (game information for the AI players) go to the provider you
   chose.
+
+## Change or revoke your key
+
+- **Use a new key:** create it on your provider's website, paste it on the
+  Connector page and click **Save**. Then delete the old key on the
+  provider's website.
+- **Remove the key from this computer:** on the Connector page, click
+  **Delete key** next to the provider.
+- **If you think your key leaked** (you pasted it into chat, a screenshot, a
+  bug report or a shared file): delete it on your **provider's website**
+  first. That is the only step that stops a copy from working anywhere. Then
+  create a new key and paste it on the Connector page.
+- If the Connector page ever said your keys are kept in a file, look in the
+  Connector's data folder for `keys.json` once your computer has a password
+  store, and delete it after saving the key again.
+
+More detail for developers: [security audit](../developer/security-audit.md).
 
 ## Something went wrong
 

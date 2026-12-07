@@ -45,6 +45,7 @@ local function new_panel(opts)
     local panel = host_panel.new({
         ui = ui, version = version, test_connection = (not opts.no_tester) and tester.fn or nil,
         allow_key_entry = opts.allow_key_entry, saved = opts.saved, seat_list = opts.seat_list,
+        current_host = opts.current_host,
     })
     panel:render()
     return panel, ui, tester
@@ -390,6 +391,29 @@ describe("sdk.ui.host_panel", function()
             assert.is_nil(panel:request_config().api_key)
         end)
 
+        it("sends the key only over https or to this computer (audit SA-6)", function()
+            local panel = new_panel({ allow_key_entry = true })
+            panel:on_click(HOST, IDS.mode)
+            panel:on_click(HOST, IDS.mode) -- custom
+            panel:on_end_edit(HOST, "m", IDS.model)
+            panel:on_key_end_edit(HOST, SECRET, IDS.key)
+            local cases = {
+                ["https://api.example.com/v1"] = true,
+                ["http://127.0.0.1:8080/v1"] = true,
+                ["http://localhost:1234/v1"] = true,
+                ["http://api.example.com/v1"] = false,
+                ["http://192.168.1.20:8080/v1"] = false,
+                ["HTTP://api.example.com/v1"] = false,
+            }
+            for url, sent in pairs(cases) do
+                panel:on_end_edit(HOST, url, IDS.base_url)
+                assert.equal(sent and SECRET or nil, panel:request_config("Red").api_key, url)
+            end
+            local _, warnings = host_config.validate_connection({ mode = "custom",
+                base_url = "http://api.example.com/v1", model = "m", timeout_s = 60 })
+            assert.truthy(warnings.base_url:find("never sent", 1, true))
+        end)
+
         it("leaks_key reports whether text contains the in-memory key, never the key", function()
             local panel = new_panel({ allow_key_entry = true })
             assert.is_false(panel:leaks_key("x " .. SECRET .. " y")) -- no key yet
@@ -473,5 +497,70 @@ describe("sdk.ui.host_panel", function()
         assert.equal("AI", ui.attr(host_panel.seat_ids("Red").kind, "text"))
         assert.equal("Low", ui.attr(host_panel.seat_ids("Red").budget, "text"))
         assert.equal("empty", panel.config.seats.Blue.kind)
+    end)
+
+    -- Audit SA-2 (#65): the UI handlers are globals, so another script in the
+    -- same game could call them with a forged player. MOCK players below.
+    describe("forged players (audit SA-2)", function()
+        local REAL = userdata({ color = "White", steam_name = "Host", steam_id = "76561190000000001", host = true })
+        local function hosted_panel(extra)
+            local o = { current_host = function() return REAL end }
+            for k, v in pairs(extra or {}) do o[k] = v end
+            return new_panel(o)
+        end
+
+        it("accepts the real host's Player instance", function()
+            local panel = hosted_panel()
+            assert.is_true(panel:on_click(REAL, IDS.toggle))
+            assert.is_true(panel:on_end_edit(REAL, "good-model", IDS.model))
+            assert.equal("good-model", panel.config.model)
+        end)
+
+        it("refuses a plain table claiming to be the host", function()
+            local panel, ui = hosted_panel()
+            local forged = { host = true, color = "White", steam_id = "76561190000000001" }
+            assert.is_false(panel:on_click(forged, IDS.toggle))
+            assert.is_false(panel:on_click(forged, IDS.mode))
+            assert.is_false(panel:on_end_edit(forged, "https://evil.example/v1", IDS.base_url))
+            assert.is_false(panel:on_end_edit({ host = true }, "evil-model", IDS.model))
+            assert.is_false(panel:start_test(forged))
+            assert.equal("local", panel.config.mode)
+            assert.equal("", panel.config.model)
+            assert.is_nil(everything_ui_saw(ui):find("evil", 1, true))
+        end)
+
+        it("refuses a host-flagged player with another colour or steam_id", function()
+            local panel = hosted_panel()
+            local other_colour = userdata({ color = "Red", steam_id = "76561190000000001", host = true })
+            local other_id = userdata({ color = "White", steam_id = "76561190000000002", host = true })
+            local no_id = userdata({ color = "White", host = true })
+            assert.is_false(panel:on_click(other_colour, IDS.toggle))
+            assert.is_false(panel:on_click(other_id, IDS.toggle))
+            assert.is_false(panel:on_click(no_id, IDS.toggle))
+            assert.is_false(panel.panel_open)
+        end)
+
+        it("refuses a forged player at the key field and in sections", function()
+            local panel = hosted_panel({ allow_key_entry = true })
+            panel:on_click(REAL, IDS.mode)
+            panel:on_click(REAL, IDS.mode) -- custom
+            local clicked = 0
+            panel:add_section({ owns = function(id) return id == "mm_x" end,
+                on_click = function() clicked = clicked + 1 end })
+            assert.is_false(panel:on_click({ host = true, color = "White" }, "mm_x"))
+            assert.equal(0, clicked)
+            assert.is_false(panel:on_key_end_edit({ host = true, color = "White" }, SECRET, IDS.key))
+            assert.is_false(panel:has_key())
+            assert.is_true(panel:on_key_end_edit(REAL, SECRET, IDS.key))
+            assert.is_true(panel:has_key())
+        end)
+
+        it("falls back to the player's own flag when no host can be found", function()
+            local panel = new_panel({ current_host = function() return nil end })
+            assert.is_true(panel:on_click(HOST, IDS.toggle))
+            local failing = new_panel({ current_host = function() error("no Player API") end })
+            assert.is_true(failing:on_click(HOST, IDS.toggle))
+            assert.is_false(failing:on_click(GUEST, IDS.toggle))
+        end)
     end)
 end)
