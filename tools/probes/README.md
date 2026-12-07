@@ -59,6 +59,7 @@ only exercised in a Linux container against local stand-ins (see
 | P07 | `p07_ui_privacy.lua` | ideally a second client; `scan_save.py` | UI-1..UI-9, UI-11, SEC-1..SEC-4 |
 | P08 | `p08_editor_bridge.lua` + `editor_bridge_probe.py` | nothing else listening on 39998 | EE-5, EE-6, EE-9 |
 | P11 | `p11_object_census.lua` (**object script**, run inside a local copy of an existing mod) + optional `census_receiver.py` | the mod loaded in a local save | #13 census; object API calls used by #14–#16 (unverified from the cloud session); first object-script check for #66 |
+| P12 | `p12_controller_object.lua` (**object script** on a block, inside a local copy of an existing mod) + optional `probe_server.py` | the mod loaded in a local save; ideally a second client (C2) | #66 controller checks C1..C9 (below) |
 | P09 | `p09_open_url.lua` (added by #37) | a web browser | URL-1..URL-4 (below) |
 | P10 | `p10_object_events.lua` (added by #7) | ideally a second client (EVT-18) | EVT-15, EVT-16, OBJ-5, OBJ-6, OBJ-11, OBJ-13, EVT-18 (below) |
 | M1 | manual | - | TTS version and branch for every result |
@@ -205,5 +206,30 @@ hidden cards) goes either to `census_receiver.py` (saved under `build/probes/`, 
 the System Console via `log()`. Keep the dump private: never commit it or paste it into an issue.
 
 | Date | TTS version/branch | Workshop mod (ID, update date) | Summary lines | Result |
+| --- | --- | --- | --- | --- |
+| | | | | not yet run |
+
+## P12: object-hosted controller (issue #66)
+
+P12 checks whether MeepleMesh can run from an object script next to a mod's own Global script.
+All points are **unverified** until this probe is run. Steps are at the top of
+`p12_controller_object.lua`.
+
+| Check | Question |
+| --- | --- |
+| C1 | Does `self.UI.setXml` show a panel on a plain object? |
+| C2 | Is an object UI element with `visibility="Host"` hidden from other players? |
+| C3 | Can an object script read the Global UI (`UI.getXml`, `UI.getXmlTable`)? |
+| C4 | Can an object script add a panel to the Global UI while keeping every original element, and restore the original exactly? Does the mod's own UI keep working? |
+| C5 | Does `WebRequest` work from an object script? |
+| C6 | Does an object's `onSave` string come back in `onLoad` after save and load? |
+| C7 | Do `onObjectPickUp` / `onObjectDrop` in an object script fire for other objects? |
+| C8 | Can the object script read `Player.getPlayers()` and the host's colour? |
+| C9 | Object script size limit: run P02. |
+
+C4 changes the Global UI for a few seconds and then restores it. If the mod's UI looks wrong
+afterwards, reload the save without saving.
+
+| Date | TTS version/branch | Workshop mod (ID, update date) | C1..C9 lines | Result |
 | --- | --- | --- | --- | --- |
 | | | | | not yet run |
