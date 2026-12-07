@@ -9,14 +9,8 @@ local fake_table = require("tests.fixtures.fake_table")
 describe("sdk/sandbox/adapter", function()
     local w, t, adapter, state
 
-    -- The generic seat's action schema is #16's job; any object schema works here.
-    local SCHEMA = {
-        type = "object",
-        properties = { verb = { type = "string", enum = { "move", "flip", "pass" } },
-            object = { type = "string", maxLength = 64 } },
-        required = { "verb" },
-        additionalProperties = false,
-    }
+    -- The generic action schema (#16).
+    local SCHEMA = require("sdk.sandbox.actions").SCHEMA
 
     before_each(function()
         w = h.world({ no_seats = true })
@@ -39,18 +33,24 @@ describe("sdk/sandbox/adapter", function()
     end)
     after_each(function() h.teardown(w) end)
 
-    it("has observe and apply only (no legalActions, no validate)", function()
+    it("has observe, apply and a structural validate; no legalActions (no rules engine)", function()
         assert.is_function(adapter.observe)
         assert.is_function(adapter.apply)
         assert.is_nil(adapter.legalActions)
-        assert.is_nil(adapter.validate)
+        -- #16: validate is structural only (schema, visible handles, targets,
+        -- counts, allowed buttons), never a game rule; see sdk/sandbox/actions.lua.
+        assert.is_function(adapter.validate)
         assert.equal("generic", adapter.mode)
         assert.is_nil((require("sdk.sandbox.adapter").new({ api = {} })))
     end)
 
-    it("apply is a stub until #16: the decision goes to a human, nothing changes", function()
-        assert.same({ false, "not implemented" }, { adapter.apply({ params = { verb = "pass" } }) })
-        w.mock:queue(h.action_reply({ verb = "pass" }))
+    it("without an exec api, a physical action goes to a human and nothing changes", function()
+        -- Before #16 apply was a stub; now it needs the injected exec api
+        -- (tests/spec/sandbox/generic_actions_spec.lua covers the moves).
+        local handle = adapter.observe("Red") and adapter.handles:handle("w00001")
+        assert.same({ false, "no table access configured" },
+            { adapter.apply({ actor = "Red", params = { verb = "flip", objects = { handle } } }) })
+        w.mock:queue(h.action_reply({ verb = "flip", objects = { handle } }))
         local id = w.queue:enqueue({ seat = "Red", kind = "turn" })
         assert.equal("awaiting_human", w.queue:decision_state(id))
         assert.equal("apply_failed", w.events_of("awaiting_human")[1].reason)
@@ -67,7 +67,7 @@ describe("sdk/sandbox/adapter", function()
     end)
 
     it("keeps other seats' secrets out of prompts, logs, chat, events and the save", function()
-        w.mock:queue(h.action_reply({ verb = "pass" }), h.action_reply({ verb = "flip", object = "card_8" }))
+        w.mock:queue(h.action_reply({ verb = "pass" }), h.action_reply({ verb = "flip", objects = { "card_8" } }))
         w.queue:enqueue({ seat = "Red", kind = "turn" })
         w.queue:enqueue({ seat = "Blue", kind = "turn" })
         assert.equal(2, w.mock:count())
