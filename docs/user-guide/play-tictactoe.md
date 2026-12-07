@@ -1,8 +1,11 @@
 # Play tic-tac-toe against an AI
 
-MeepleMesh ships with tic-tac-toe as its first game. It is small on purpose:
+MeepleMesh ships with tic-tac-toe as its optional reference game. It is small on purpose:
 it shows the whole loop (you move a piece, the AI answers, MeepleMesh checks
-every move) before bigger games arrive.
+every move). MeepleMesh checks moves here only because this game has a small
+adapter; for other games the aim is that the AI plays on the table you already
+have and players dispute illegal moves (in progress, see
+[Generic sandbox](../developer/sandbox.md)).
 
 > **Status:** the game is tested outside TTS against mocked TTS APIs and a
 > scripted test model. **It has not been played in a real TTS game yet.**

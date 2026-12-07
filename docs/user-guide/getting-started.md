@@ -23,7 +23,10 @@ step links to the detailed page for that topic.
   [Releases page](https://github.com/AndyW98/meeplemesh/releases/latest). Download the mod ZIP,
   `SHA256SUMS.txt` and, for cloud models, the Connector archive for your system.
 
-Today the only playable game is **tic-tac-toe**, the reference game that proves the whole loop.
+Today the only game wired into the mod is **tic-tac-toe**, an optional reference game that proves the whole loop.
+Playing any existing TTS game without an adapter is the goal; the pieces for it (reading the table, a private
+view per seat) are built and tested outside TTS, but the AI cannot move pieces in other games yet, so that
+mode is still in progress. See [Generic sandbox](../developer/sandbox.md).
 
 ## 1. Install the mod
 
