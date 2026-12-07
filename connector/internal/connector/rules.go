@@ -57,7 +57,7 @@ type RuleHit struct {
 // Errors ParseRulebook returns for files that are not usable rulebooks.
 var (
 	ErrRulebookTooLarge = errors.New("rulebook is larger than 2 MiB")
-	ErrRulebookNotText  = errors.New("rulebook must be UTF-8 text (convert PDFs to text first)")
+	ErrRulebookNotText  = errors.New("rulebook must be UTF-8 text (PDFs are converted to text before parsing)")
 	ErrRulebookEmpty    = errors.New("rulebook has no text")
 )
 

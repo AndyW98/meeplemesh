@@ -35,6 +35,7 @@ key shape. No real key was used.
 | [SA-10](#sa-10) | low | Short keys are not redacted by the Connector's redactor | open: follow-up |
 | [SA-11](#sa-11) | info | Prompt injection could steer the AI; generic-mode model text (ask questions, announcements) is filtered before chat | addressed in #16 (mocked tests) |
 | [SA-12](#sa-12) | info | Keys stay in Connector memory until it exits | accepted |
+| [SA-13](#sa-13) | low | PDF rulebooks are parsed by third-party code (#67): malformed or hostile files | bounded and recovered (mocked tests); memory inside one page not bounded |
 
 No critical finding. The one high finding is fixed on this branch.
 
@@ -343,6 +344,49 @@ purpose, so an old key is still redacted after rotation (`page.go`
 `handleForget`). A memory dump needs the same user's privileges (out of
 scope).
 
+### SA-13
+
+**PDF rulebook parsing. Severity: low. Status: bounded and recovered (#67,
+mocked tests); one residual risk.**
+
+Since #67 the Connector parses PDF rulebooks with `github.com/ledongthuc/pdf`
+(BSD-3-Clause, standard library only). A PDF is untrusted input (rulebooks are
+downloaded from the internet) and the parser is third-party code that panics
+on malformed input. Its text also becomes prompt context, like a text
+rulebook (SA-11): a PDF can hide instructions in invisible text, so the
+model-side controls of SA-11 apply unchanged.
+
+Controls (`connector/internal/connector/pdftext.go`, `page.go`):
+
+- Only the host can upload (settings page: loopback, Host/Origin checks,
+  CSRF token); TTS cannot send a PDF.
+- Bounds: 16 MiB upload (request body capped, form kept in memory so nothing
+  is spooled to a temp file), 300 pages before any page is read, 2 MiB of
+  extracted text after every page, 20 s wall clock, one extraction at a time.
+- Panics are recovered in the worker goroutine and become a fixed
+  `e_pdf_broken` notice; the Connector keeps running.
+- Encrypted PDFs are refused, including those without a user password, so
+  MeepleMesh never reads a document its author restricted.
+- Nothing from the PDF is logged or shown: no text, no file name, no parser
+  error text (it can quote file bytes); the log line carries a fixed notice
+  code. The PDF bytes are never written to disk; only the extracted text is
+  saved, under the existing rulebook storage rules.
+
+Tests: `TestExtractPDFTextErrors` (truncated, garbage, bad xref, oversized,
+too many pages, too much text, encrypted, unknown encryption handler, bad
+operators), `TestExtractPDFTextRecoversPanics`,
+`TestExtractPDFTextTimeoutAndBusy`, `TestRulesUploadRefusals`,
+`TestRulesUploadPDF` (no text or name in the log; only text stored).
+
+**Residual risk:** memory used while decompressing one page's content stream
+is not bounded by the Connector (the parser does not expose a hook); a
+crafted "zip bomb" page could use a lot of memory before the per-page text
+check runs. The timeout still answers the request. A worker that times out
+cannot be stopped; it holds the single slot, so later PDF uploads report
+`e_pdf_busy` until the Connector restarts. The host chooses the file
+themselves, which limits exposure. Follow-up if needed: run extraction in a
+child process with an OS memory limit.
+
 ## Controls verified by tests
 
 | Control | Evidence |
@@ -355,6 +399,7 @@ scope).
 | TTS side, whole Global script with a dummy key: key only as `Authorization` to the base URL; not in saves, chat, `log()`, UI calls, prompts, URLs, other headers or echoed errors; gone after reload; never sent in Connector mode | `tests/spec/security/credential_leak_spec.lua` (mutations: key added in Connector mode, key in the request body, and both redaction layers removed each fail it; removing one layer alone does not, which shows the layers overlap) |
 | Save scan drops sections holding the key or a key shape | `tests/spec/state/persist_spec.lua`, `tests/spec/ui/global_ui_spec.lua` "never saves a typed key" |
 | Host-only panel, key field `onEndEdit` only | `tests/spec/ui/global_xml_spec.lua` |
+| PDF rulebooks: bounded size, pages, text and time; parser panics recovered; encrypted refused; no text, name or parser message logged; only extracted text stored | `TestExtractPDFTextErrors`, `TestExtractPDFTextRecoversPanics`, `TestExtractPDFTextTimeoutAndBusy`, `TestRulesUploadRefusals`, `TestRulesUploadPDF` |
 
 ## Residual risks
 
@@ -371,6 +416,7 @@ scope).
 5. **Caps are not a security boundary** (SA-3): set a spending limit on the
    provider's website.
 6. **Unsigned Connector binaries** (connector.md, "Code signing").
+7. **PDF parsing memory** inside one page is not bounded (SA-13).
 
 ## Rotation and revocation (user steps)
 

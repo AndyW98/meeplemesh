@@ -1,8 +1,9 @@
 module github.com/andyw98/meeplemesh/connector
 
-go 1.24
+go 1.24.1
 
 require (
+	github.com/ledongthuc/pdf v0.0.0-20261125152515-e8918f005efa
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/sys v0.27.0
 )
