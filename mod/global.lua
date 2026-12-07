@@ -225,21 +225,37 @@ local function game_status()
     for _, seat in ipairs(game.seat_list()) do
         if seat_kind(seat) == "ai" then any_ai = true end
     end
-    local ai
+    -- #57: the line always names the one control that makes the next AI
+    -- move happen. While the AI is paused (always after a load, D15) Retry
+    -- would send nothing, so it is hidden and Start AI asks again instead.
+    local ready, reasons = true, nil
+    if panel then ready, reasons = panel:can_start() end
+    local ai, level
+    level = "info"
     if not any_ai then
         ai = "No AI seat: make " .. game.seat_of("X") .. " (X) or " .. game.seat_of("O") .. " (O) an AI seat."
+    elseif paused_for_dispute and s.paused then
+        ai, level = "AI paused until the disputed moves are settled.", "warning"
+    elseif not ready then
+        ai, level = "AI can't start yet: " .. tostring(reasons and reasons[1] or "check the settings above") .. ".",
+            "error"
+    elseif s.paused and #s.awaiting > 0 then
+        local first = agents:first_awaiting()
+        local who = first and first.seat and (first.seat .. "'s") or "An"
+        ai, level = "AI paused. " .. who .. " AI move did not go through: press Start AI to ask the model again.",
+            "warning"
+    elseif s.paused then
+        ai, level = "AI ready: press Start AI to let the AI seats play.", "warning"
     elseif #s.awaiting > 0 then
         local first = agents:first_awaiting()
-        ai = agent_messages.awaiting(first and first.seat, first and first.reason)
-    elseif s.paused then
-        ai = paused_for_dispute and "AI paused until the disputed moves are settled."
-            or "AI paused: press Start AI."
+        ai, level = agent_messages.awaiting(first and first.seat, first and first.reason), "error"
     elseif s.current then
         ai = "AI thinking (" .. tostring(s.current.seat) .. ")."
     else
         ai = "AI running."
     end
-    return { game = game.status_text(), ai = ai, ai_running = not s.paused, can_retry = #s.awaiting > 0 }
+    return { game = game.status_text(), ai = ai, ai_level = level, ai_running = not s.paused,
+        can_retry = not s.paused and #s.awaiting > 0 }
 end
 
 local function new_game()
@@ -256,6 +272,11 @@ local function new_game()
     tick()
 end
 
+local function retry_ai()
+    if not agents then return end
+    for _, id in ipairs(agents:status().awaiting) do agents:retry(id) end
+end
+
 local function toggle_ai()
     if not agents then return end
     if agents:status().paused then
@@ -263,15 +284,13 @@ local function toggle_ai()
         sync_providers()
         tick() -- drop decisions the game no longer waits for before resuming
         agents:resume()
+        -- #57: Start AI is the one action after a load: a move that waited
+        -- for the host (it failed before the save) is asked again too.
+        retry_ai()
     else
         agents:pause()
     end
     tick()
-end
-
-local function retry_ai()
-    if not agents then return end
-    for _, id in ipairs(agents:status().awaiting) do agents:retry(id) end
 end
 
 -- After any host UI action: settle disputes, refresh providers, project

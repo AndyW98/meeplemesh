@@ -81,7 +81,9 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
         assert.equal("true", s.ui.attributes.mm_ttt_root.active)
         assert.equal("Game 1: X to move (White)", s.ui.values.mm_ttt_status)
         assert.equal("Start AI", s.ui.attributes.mm_ttt_ai.text)
-        assert.equal("AI paused: press Start AI.", s.ui.values.mm_ttt_ai_status)
+        -- #57: the AI is ready but paused, and the line says which button starts it.
+        assert.equal("AI ready: press Start AI to let the AI seats play.", s.ui.values.mm_ttt_ai_status)
+        assert.equal("#FFC857", s.ui.attributes.mm_ttt_ai_status.color)
         assert.equal(0, s.model.requests)
     end)
 
@@ -179,6 +181,30 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
         s.click("mm_ttt_ai")
         assert.equal(0, s.model.requests)
         assert.truthy(s.ui.values.mm_start_status:find("can't start", 1, true))
+        -- #57: the game section says why instead of "AI running".
+        assert.truthy(s.ui.values.mm_ttt_ai_status:find("^AI can't start yet: "), s.ui.values.mm_ttt_ai_status)
+        assert.equal("#FF6B6B", s.ui.attributes.mm_ttt_ai_status.color)
+    end)
+
+    it("after a reload, a failed AI move waits for Start AI, which asks the model again (#57)", function()
+        human_vs_ai({ mistakes = 100 })
+        s.click("mm_ttt_ai")
+        drop_on(s, "White", "x1", 5)
+        assert.equal("true", s.ui.attributes.mm_ttt_retry.active) -- running: Retry sends at once
+        local saved = _G.onSave()
+
+        _G.onLoad(saved)
+        s.advance(0)
+        local before = s.model.requests
+        assert.equal("Start AI", s.ui.attributes.mm_ttt_ai.text)    -- restored paused (D15)
+        assert.equal("false", s.ui.attributes.mm_ttt_retry.active)  -- Retry would send nothing: hidden
+        assert.equal("AI paused. Red's AI move did not go through: press Start AI to ask the model again.",
+            s.ui.values.mm_ttt_ai_status)
+        s.advance(60)
+        assert.equal(before, s.model.requests)                      -- nothing is sent before Start AI
+        s.click("mm_ttt_ai")
+        assert.equal("Pause AI", s.ui.attributes.mm_ttt_ai.text)
+        assert.is_true(s.model.requests > before)                   -- Start AI asked again
     end)
 
     it("hands a move to the host after repeated invalid answers, and Retry asks again", function()
