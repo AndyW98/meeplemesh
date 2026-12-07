@@ -53,8 +53,9 @@ test-connector: ## Connector (Go): gofmt, vet for every OS, unit tests (mock ups
 	  sed 's/^/go test (Connector, mock upstreams): /' ../$(TEST_REPORTS)/connector-go-test.txt; exit $$status
 	$(PYTHON) -m unittest connector/scripts/test_notices.py connector/scripts/test_package.py
 
-harness: ## Headless tic-tac-toe AI vs AI games (mocked TTS, scripted seeded model), run twice for determinism
+harness: ## Headless tic-tac-toe games and generic-mode rounds on the fake table (mocked TTS, scripted seeded model), each run twice for determinism
 	$(LUA) tests/harness/run_tictactoe.lua --seed 1 --games 10 --mistakes 15 --save-load-at 4
+	$(LUA) tests/harness/run_generic.lua --seed 1 --rounds 6 --mistakes 15 --object-every 3 --save-load-at 4
 
 live-harness: ## OWNER ONLY, not in check: games vs a real endpoint (ENDPOINT= MODEL= TYPE=local|connector|cloud [KEY_ENV=NAME GAMES=N])
 	$(LUA) tests/harness/run_live_tictactoe.lua --endpoint "$(ENDPOINT)" --model "$(MODEL)" --endpoint-type "$(TYPE)" \
