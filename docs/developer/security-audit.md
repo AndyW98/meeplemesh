@@ -33,7 +33,7 @@ key shape. No real key was used.
 | [SA-8](#sa-8) | low | Key-at-rest protection on Windows and in OS stores depends on the platform | open: platform check |
 | [SA-9](#sa-9) | low | Secret scanning gaps (bearer tokens, `keys.json`, release archive contents, history) | **partly fixed**; follow-up |
 | [SA-10](#sa-10) | low | Short keys are not redacted by the Connector's redactor | open: follow-up |
-| [SA-11](#sa-11) | info | Prompt injection could steer the AI; model text never reaches public chat today | requirement for #15/#16 |
+| [SA-11](#sa-11) | info | Prompt injection could steer the AI; generic-mode model text (ask questions, announcements) is filtered before chat | addressed in #16 (mocked tests) |
 | [SA-12](#sa-12) | info | Keys stay in Connector memory until it exits | accepted |
 
 No critical finding. The one high finding is fixed on this branch.
@@ -307,8 +307,8 @@ characters on the settings page.
 
 ### SA-11
 
-**Prompt injection and public chat. Severity: info. Status: requirement for
-#15/#16.**
+**Prompt injection and public chat. Severity: info. Status: addressed in #16
+(mocked tests only).**
 
 Rulebook text, object names, notebook text or other mod content can carry
 instructions to the model. Today the model cannot reach chat: model output
@@ -321,6 +321,17 @@ principle encode what it knows; that channel is inherent to playing.
 text as untrusted, filter it against every seat's private strings (including
 its own hidden information) before anything is shown to other players, and
 never let it go to public chat unreviewed.
+
+**#16 (generic actions):** `sdk/sandbox/announce.lua` builds announcements from
+public facts only, and `announce.filter` checks any model-provided text (the
+*ask* action's question) against every seat-private string on the table
+(names, descriptions and tags of non-public objects, including the AI's own
+hand, plus container entry names). Matches are redacted, and text that still
+contains a private string once spaces and punctuation are removed is
+withheld. Chat formatting codes are stripped. Tests:
+`tests/spec/sandbox/announce_spec.lua`, `generic_actions_spec.lua`. Residual
+risk: a model can still paraphrase or encode what it knows; moves themselves
+are public.
 
 ### SA-12
 
@@ -397,4 +408,4 @@ Also in the user guide, [Connect a cloud model](../user-guide/connect-cloud-mode
 | Probe: TTS WebRequest redirect behaviour with an `Authorization` header | SA-7 |
 | Connector: refuse implausibly short API keys | SA-10 |
 | CI: scan release archive contents and git history for key shapes | SA-9 |
-| Chat features (#15/#16): filter model text against seat-private strings before any chat output | SA-11 |
+| Chat features: filter model text against seat-private strings before any chat output (done for #16; keep for any new chat path) | SA-11 |
