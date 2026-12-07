@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.5.0](https://github.com/AndyW98/meeplemesh/compare/v1.4.0...v1.5.0) (2026-12-07)
+
+### Features
+
+* game-agnostic AI seats for existing TTS mods (iteration 4) ([#84](https://github.com/AndyW98/meeplemesh/issues/84)) ([3225d89](https://github.com/AndyW98/meeplemesh/commit/3225d890312382c43cb49ebf5696a71759806618)), closes [#68](https://github.com/AndyW98/meeplemesh/issues/68) [#64](https://github.com/AndyW98/meeplemesh/issues/64) [#62](https://github.com/AndyW98/meeplemesh/issues/62) [#65](https://github.com/AndyW98/meeplemesh/issues/65) [#66](https://github.com/AndyW98/meeplemesh/issues/66) [#67](https://github.com/AndyW98/meeplemesh/issues/67) [#69](https://github.com/AndyW98/meeplemesh/issues/69) [#70](https://github.com/AndyW98/meeplemesh/issues/70) [#65](https://github.com/AndyW98/meeplemesh/issues/65)
+
 ## [1.4.0](https://github.com/AndyW98/meeplemesh/compare/v1.3.0...v1.4.0) (2026-12-07)
 
 ### Features
