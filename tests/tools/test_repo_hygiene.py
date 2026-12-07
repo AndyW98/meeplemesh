@@ -13,6 +13,8 @@ SCRIPT = os.path.join(ROOT, "scripts", "check-forbidden-files.sh")
 FAKE_OPENAI_KEY = "sk-" + "proj-" + "A1b2C3d4" * 6
 FAKE_PRIVATE_KEY = "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIB\n"
 FAKE_GITHUB_TOKEN = "ghp" + "_" + "a" * 36
+FAKE_BEARER = "Authorization: " + "Bearer " + "Zz9" * 12
+FAKE_HF_TOKEN = "hf" + "_" + "Q" * 34
 
 
 def git(repo, *args):
@@ -57,6 +59,13 @@ class ForbiddenFilesTest(unittest.TestCase):
         self.assert_forbidden({"notes.md": "key: " + FAKE_OPENAI_KEY + "\n"}, "secret/key pattern")
         self.assert_forbidden({"k.txt": FAKE_PRIVATE_KEY}, "secret/key pattern")
         self.assert_forbidden({"sdk/x.lua": 'local t = "' + FAKE_GITHUB_TOKEN + '"\n'}, "secret/key pattern")
+        # audit #65: long bearer tokens, Hugging Face tokens and the Connector's fallback key file
+        self.assert_forbidden({"docs/curl.md": "curl -H '" + FAKE_BEARER + "'\n"}, "secret/key pattern")
+        self.assert_forbidden({"x.py": "T = '" + FAKE_HF_TOKEN + "'\n"}, "secret/key pattern")
+        self.assert_forbidden({"MeepleMesh Connector/keys.json": "{}\n"}, "keys.json")
+        # short dummy bearer values used in tests and docs stay allowed
+        result = self.check({"t.lua": 'local h = "Bearer mm-probe-dummy-not-a-key"\n'})
+        self.assertEqual(0, result.returncode, result.stderr)
 
     def test_caches_build_outputs_and_rulebooks(self):
         self.assert_forbidden({"tools/__pycache__/x.cpython-313.pyc": "x"}, "__pycache__")
