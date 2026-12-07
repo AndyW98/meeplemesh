@@ -28,6 +28,8 @@
   <Text class="mmHeading" color="#8AB4F8" fontSize="14" fontStyle="Bold" alignment="LowerLeft"/>
   <Text class="mmMsg" fontSize="11" alignment="MiddleLeft" color="#FF6B6B"/>
   <Panel class="mmRule" preferredHeight="1" color="#FFFFFF1F"/>
+  <!-- Rows keep their preferredHeight: TTS otherwise hands spare panel height to them. -->
+  <HorizontalLayout flexibleHeight="0"/>
   <VerticalLayout class="mmCard" color="#1F242CFF" padding="12 12 10 10" spacing="6" childForceExpandHeight="false"/>
   <Button fontSize="13" textColor="#E6E9EF" colors="#2B323E|#3A4557|#4A5873|#1F232A"/>
   <Button class="mmPrimary" fontStyle="Bold" textColor="#FFFFFF" colors="#2F6FDB|#3F80EC|#2459B3|#2B323E"/>
