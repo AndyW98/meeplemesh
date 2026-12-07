@@ -9,7 +9,7 @@ LUACHECK ?= luacheck
 LUACOV  ?= luacov
 PYTHON  ?= python3
 GO      ?= go
-# Use the installed Go (1.24+); never download another toolchain implicitly.
+# Use the installed Go (1.24.1+); never download another toolchain implicitly.
 GOTOOLCHAIN ?= local
 export GOTOOLCHAIN
 
@@ -45,7 +45,7 @@ test-tools: ## Python tooling tests -> build/reports/tests/tools-junit.xml
 	$(PYTHON) tests/tools/run.py --junit $(TEST_REPORTS)/tools-junit.xml
 
 test-connector: ## Connector (Go): gofmt, vet for every OS, unit tests (mock upstreams), packaging tests
-	@command -v $(GO) >/dev/null 2>&1 || { echo "Go 1.24+ is needed for the Connector: see docs/developer/connector.md" >&2; exit 1; }
+	@command -v $(GO) >/dev/null 2>&1 || { echo "Go 1.24.1+ is needed for the Connector: see docs/developer/connector.md" >&2; exit 1; }
 	@unformatted="$$(cd connector && gofmt -l .)"; if [ -n "$$unformatted" ]; then echo "gofmt needed: $$unformatted" >&2; exit 1; fi
 	cd connector && $(GO) vet ./... && GOOS=windows $(GO) vet ./... && GOOS=darwin $(GO) vet ./...
 	@mkdir -p $(TEST_REPORTS)
