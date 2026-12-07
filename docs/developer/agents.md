@@ -149,7 +149,7 @@ human.
 On exhaustion (or an adapter/provider error) the decision moves to
 `awaiting_human`, its seat pauses (`seat_status` = `awaiting_human`) and an
 `awaiting_human` event with a `reason` is emitted (`timeout_exhausted`,
-`provider_failed`, `invalid_exhausted`, `auth`, `invalid_config`,
+`provider_failed`, `rate_limited` (the last failures were HTTP 429), `invalid_exhausted`, `auth`, `invalid_config`,
 `observe_failed`, `validate_failed`, `apply_failed`, `internal_error`). The
 host then either:
 

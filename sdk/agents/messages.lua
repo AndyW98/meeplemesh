@@ -16,6 +16,7 @@ M.TEXT = {
     auth = "the model service refused the API key. Check the key, then press Retry AI move.",
     invalid_config = "the model service rejected the request. Check the address and model name, then Retry AI move.",
     provider_failed = "the model service is not answering. Check it (or the Connector) is running, then Retry AI move.",
+    rate_limited = "the model service is busy (rate limited). Wait a minute or pick another model, then Retry AI move.",
     timeout_exhausted = "the model did not answer in time. Press Retry AI move, or set a longer timeout.",
     invalid_exhausted = "the model kept choosing moves that are not allowed. Press Retry AI move, or make the move.",
 }

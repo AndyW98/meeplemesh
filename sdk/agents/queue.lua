@@ -455,7 +455,13 @@ end
 function Queue:failure(d, class)
     d.failures = d.failures + 1
     if d.failures > self.sessions[d.seat].max_failure_retries then
-        self:await_human(d, class == "timeout" and "timeout_exhausted" or "provider_failed")
+        local reason = "provider_failed"
+        if class == "timeout" then
+            reason = "timeout_exhausted"
+        elseif class == "rate_limit" then
+            reason = "rate_limited" -- HTTP 429: the service answered, it is busy
+        end
+        self:await_human(d, reason)
         return
     end
     self:send(d)
