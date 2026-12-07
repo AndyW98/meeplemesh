@@ -259,6 +259,26 @@ func postForm(f *fixture, path string, form url.Values, origin string) *http.Res
 	return serve(f, r).Result()
 }
 
+// Browsers send "Origin: null" on form POSTs when the page's referrer policy is
+// "no-referrer" (Fetch standard, "append a request Origin header"), and the guard
+// rightly refuses a null origin. So the settings page must use a policy that keeps
+// the origin on same-origin requests, or its own forms are refused (found in TTS
+// testing, Connector 1.2.0).
+func TestReferrerPolicyKeepsOriginOnOwnFormPosts(t *testing.T) {
+	f := newFixture(t, nil, false)
+	for _, path := range []string{"/", "/meeplemesh/status"} {
+		if got := f.request("GET", path, "", nil).Header().Get("Referrer-Policy"); got != "same-origin" {
+			t.Fatalf("%s: Referrer-Policy %q, want same-origin", path, got)
+		}
+	}
+	// A null origin (sandboxed frames, data: pages) stays refused.
+	token, _ := pageToken(t, f)
+	form := url.Values{"provider": {"openai"}, "api_key": {testKey}, "token": {token}}
+	if code := postForm(f, "/settings/save", form, "null").StatusCode; code != 403 {
+		t.Fatalf("null origin: %d", code)
+	}
+}
+
 func TestSettingsPageSavesKeyWithCSRFToken(t *testing.T) {
 	f := newFixture(t, nil, false)
 	token, page := pageToken(t, f)
