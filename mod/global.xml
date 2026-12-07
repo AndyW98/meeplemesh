@@ -40,6 +40,81 @@
 <Button id="mm_toggle" visibility="Host" rectAlignment="UpperRight" offsetXY="-10 -60" width="120" height="30"
         class="mmPrimary" onClick="mmUiClick" tooltip="MeepleMesh host settings">MeepleMesh</Button>
 
+<!-- Generic game controls (#16, #66; sdk/ui/generic_section.lua). Only the controller
+     object's generic mode renders it; it stays inactive in the Global install. -->
+<Panel id="mm_gen_root" visibility="Host" active="false" rectAlignment="MiddleLeft" offsetXY="20 0" width="560" height="620"
+       color="#16191FF2" outline="#FFFFFF26" outlineSize="1 1" allowDragging="true" returnToOriginalPositionWhenReleased="false">
+  <VerticalLayout padding="12 12 10 10" spacing="4" childForceExpandHeight="false">
+    <HorizontalLayout preferredHeight="28" childForceExpandWidth="false" spacing="8">
+      <Text id="mm_gen_title" class="mmHeading" preferredWidth="440" alignment="MiddleLeft">Generic game</Text>
+      <Button id="mm_gen_min" class="mmQuiet" preferredWidth="80" onClick="mmUiClick" tooltip="Fold or unfold these controls">Hide</Button>
+    </HorizontalLayout>
+    <VerticalLayout id="mm_gen_body" spacing="4" childForceExpandHeight="false">
+      <Panel class="mmRule"/>
+      <Text id="mm_gen_turn" class="mm" preferredHeight="20" alignment="MiddleLeft"></Text>
+      <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="6">
+        <Button id="mm_gen_next" preferredWidth="110" onClick="mmUiClick" tooltip="Give the turn to the next seat that is not Empty">Next seat</Button>
+        <Button id="mm_gen_noturn" preferredWidth="80" onClick="mmUiClick" tooltip="No seat has the turn">No one</Button>
+        <Button id="mm_gen_ai" class="mmPrimary" preferredWidth="100" onClick="mmUiClick" tooltip="Let AI seats play, or pause them">Start AI</Button>
+        <Button id="mm_gen_retry" active="false" preferredWidth="110" onClick="mmUiClick" tooltip="Ask the model again for the action that did not go through">Retry AI move</Button>
+        <Button id="mm_gen_continue" active="false" preferredWidth="90" onClick="mmUiClick" tooltip="Let the AI seat take more actions this turn">Continue</Button>
+      </HorizontalLayout>
+      <Text id="mm_gen_ai_status" class="mm" preferredHeight="18" fontSize="11" alignment="MiddleLeft"></Text>
+      <Text id="mm_gen_error" class="mm" active="false" preferredHeight="18" fontSize="11" alignment="MiddleLeft"></Text>
+      <Text id="mm_gen_notice" class="mm" active="false" preferredHeight="18" fontSize="11" alignment="MiddleLeft"></Text>
+      <Text id="mm_gen_q_title" class="mmLabel" active="false" preferredHeight="20" alignment="MiddleLeft">AI questions</Text>
+      <HorizontalLayout id="mm_gen_q_row_1" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_q_text_1" class="mm" preferredWidth="250" fontSize="11" alignment="MiddleLeft"></Text>
+        <InputField id="mm_gen_q_answer_1" preferredWidth="190" characterLimit="300" placeholder="answer, then Enter" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_gen_q_skip_1" preferredWidth="70" onClick="mmUiClick" tooltip="Let the AI decide without an answer">Skip</Button>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_gen_q_row_2" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_q_text_2" class="mm" preferredWidth="250" fontSize="11" alignment="MiddleLeft"></Text>
+        <InputField id="mm_gen_q_answer_2" preferredWidth="190" characterLimit="300" placeholder="answer, then Enter" onEndEdit="mmUiEndEdit"/>
+        <Button id="mm_gen_q_skip_2" preferredWidth="70" onClick="mmUiClick" tooltip="Let the AI decide without an answer">Skip</Button>
+      </HorizontalLayout>
+      <Text id="mm_gen_mv_title" class="mmLabel" active="false" preferredHeight="20" alignment="MiddleLeft">Recent AI moves</Text>
+      <HorizontalLayout id="mm_gen_mv_row_1" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_mv_text_1" class="mm" preferredWidth="340" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_mv_object_1" preferredWidth="80" onClick="mmUiClick" tooltip="Send this move to Disputed moves">Object</Button>
+        <Button id="mm_gen_mv_revert_1" preferredWidth="80" onClick="mmUiClick" tooltip="Put the objects back where they were">Revert</Button>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_gen_mv_row_2" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_mv_text_2" class="mm" preferredWidth="340" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_mv_object_2" preferredWidth="80" onClick="mmUiClick" tooltip="Send this move to Disputed moves">Object</Button>
+        <Button id="mm_gen_mv_revert_2" preferredWidth="80" onClick="mmUiClick" tooltip="Put the objects back where they were">Revert</Button>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_gen_mv_row_3" active="false" preferredHeight="30" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_mv_text_3" class="mm" preferredWidth="340" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_mv_object_3" preferredWidth="80" onClick="mmUiClick" tooltip="Send this move to Disputed moves">Object</Button>
+        <Button id="mm_gen_mv_revert_3" preferredWidth="80" onClick="mmUiClick" tooltip="Put the objects back where they were">Revert</Button>
+      </HorizontalLayout>
+      <Text id="mm_gen_btn_title" class="mmLabel" preferredHeight="20" alignment="MiddleLeft">Mod buttons the AI may press</Text>
+      <HorizontalLayout preferredHeight="28" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_btn_info" class="mmCol" preferredWidth="300" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_btn_scan" preferredWidth="110" onClick="mmUiClick" tooltip="List the buttons on public objects">Find buttons</Button>
+        <Button id="mm_gen_btn_more" active="false" preferredWidth="80" onClick="mmUiClick">More</Button>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_gen_btn_row_1" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_btn_text_1" class="mm" preferredWidth="400" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_btn_allow_1" preferredWidth="100" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_gen_btn_row_2" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_btn_text_2" class="mm" preferredWidth="400" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_btn_allow_2" preferredWidth="100" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_gen_btn_row_3" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_btn_text_3" class="mm" preferredWidth="400" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_btn_allow_3" preferredWidth="100" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+      </HorizontalLayout>
+      <HorizontalLayout id="mm_gen_btn_row_4" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="6">
+        <Text id="mm_gen_btn_text_4" class="mm" preferredWidth="400" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_btn_allow_4" preferredWidth="100" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+      </HorizontalLayout>
+    </VerticalLayout>
+  </VerticalLayout>
+</Panel>
+
 <Panel id="mm_panel" visibility="Host" active="false" rectAlignment="MiddleCenter" width="720" height="870"
        color="#16191FFF" outline="#FFFFFF26" outlineSize="1 1" allowDragging="true" returnToOriginalPositionWhenReleased="false">
   <VerticalLayout padding="16 16 12 14" spacing="6" childForceExpandHeight="false">

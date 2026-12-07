@@ -30,10 +30,16 @@
 --   g.pending()             list of { seat, kind, instruction } the game waits for
 --   g.serialize(sections)   write the mode's own sections (plain, non-secret)
 --   optional: g.sections() (panel sections, added after the connect flow),
---   g.on_applied() (after the AI applied an action), g.on_loaded() (end of
+--   g.on_applied(event) (after the AI applied an action; event is the queue's
+--   "applied" event with seat and action), g.on_loaded() (end of
 --   onLoad, before providers), g.on_ui_settle() (after a host UI action,
 --   before providers), g.on_ui_synced() (after providers), g.on_object_event(
---   kind, player_color, object), g.dispose().
+--   kind, player_color, object), g.dispose(),
+--   g.rules_for(seat, decision) (the queue's rulebook hook, sdk/connector/rules),
+--   g.hold_retry(decision_id) (true: Start AI / Retry leave that decision
+--   waiting, e.g. for an answer), g.awaiting_text(event) (host chat line for a
+--   decision that waits for the host; false: say nothing; nil: default),
+--   g.on_chat(message, colour) (a player's chat line; see on_chat below).
 --
 -- api given to the mode: agents() (the queue), panel(), seat_kind(seat),
 -- tick(), render(), sync_providers(), toggle_ai(), retry_ai(),
@@ -254,7 +260,7 @@ function Runtime:agent_events(gen)
         if gen ~= self.generation then return end
         local game = self.game
         if event.type == "applied" then
-            if game and game.on_applied then game.on_applied() end
+            if game and game.on_applied then game.on_applied(event) end
             self:tick()
             self:render()
         elseif event.type == "stale" or event.type == "cancelled" or event.type == "duplicate" then
@@ -262,7 +268,13 @@ function Runtime:agent_events(gen)
             self:render()
         elseif event.type == "awaiting_human" then
             -- print() reaches the host only (audit UI-8); fixed text, no private data.
-            host_print("[MeepleMesh] " .. agent_messages.awaiting(event.seat, event.reason))
+            local line = nil
+            if game and game.awaiting_text then
+                local ok, t = pcall(game.awaiting_text, event)
+                if ok then line = t end
+            end
+            if line == nil then line = agent_messages.awaiting(event.seat, event.reason) end
+            if line then host_print("[MeepleMesh] " .. line) end
             self:render()
         elseif event.type == "request" then
             self:render()
@@ -272,7 +284,11 @@ end
 
 function Runtime:retry_ai()
     if not self.agents then return end
-    for _, id in ipairs(self.agents:status().awaiting) do self.agents:retry(id) end
+    local game = self.game
+    for _, id in ipairs(self.agents:status().awaiting) do
+        local hold = game and game.hold_retry and game.hold_retry(id)
+        if not hold then self.agents:retry(id) end
+    end
 end
 
 function Runtime:toggle_ai()
@@ -315,6 +331,7 @@ function Runtime:build_game(sections)
         revision = game.revision,
         log = agent_log.new({ clock = M.clock }), -- kept in memory; no chat sink (D14)
         on_event = self:agent_events(self.generation),
+        rules_for = game.rules_for, -- optional rulebook excerpts (#9, #15)
     })
     self.agents = agents
     for _, seat in ipairs(game.seat_list()) do
@@ -440,6 +457,18 @@ end
 function Runtime:on_object_event(kind, player_color, object, ...)
     local game = self.game
     if game and game.on_object_event then game.on_object_event(kind, player_color, object, ...) end
+end
+
+--- A chat line typed by a player (the entry script's onChat). The game
+-- handles its own commands (generic mode: "!object", "!answer"). Returns
+-- nothing, so the message stays visible and other scripts' onChat handlers
+-- still run (audit EVT-14: a returned value may stop later handlers).
+function Runtime:on_chat(message, sender)
+    local game = self.game
+    if not game or not game.on_chat then return end
+    local colour = tts_api.field(sender, "color")
+    local ok, handled = pcall(game.on_chat, message, colour)
+    if ok and handled then self:after_ui() end
 end
 
 --- The running game instance (for tests and host controls), or nil.

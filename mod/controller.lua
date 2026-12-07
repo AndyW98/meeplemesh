@@ -12,15 +12,21 @@
 -- object's onSave/onLoad script state with the same secret-safe rules
 -- (sdk/host/save.lua). The game mode is "generic" (sdk/host/generic_mode.lua):
 -- no game rules and no tic-tac-toe code; AI seats observe the live table
--- through the sandbox adapter, and their actions go to the human path until
--- the generic physical actions (#16) are wired.
+-- through the sandbox adapter and play with the generic physical actions
+-- (#16): the host sets whose turn it is and presses Start AI in the panel's
+-- "Generic game" section; any player can object to an AI move in chat
+-- ("!object", "!object N") and answer an AI question to the table
+-- ("!answer <text>").
 --
 -- UNVERIFIED until the owner's desktop probe P12 (tools/probes/
 -- p12_controller_object.lua) has run: everything about object scripts that
 -- the audit does not already document, in particular showing the panel
 -- (C1-C4), WebRequest from an object script (C5), object onSave/onLoad (C6),
--- object events for other objects (C7) and the host check (C8). Not yet
--- checked in TTS at all.
+-- object events for other objects (C7) and the host check (C8). Also
+-- UNVERIFIED: that onChat runs in an object script, that its sender is a
+-- Player instance with .color, and that returning nothing leaves the
+-- message and other handlers alone (audit UI-12 documents the Global
+-- signature only). Not yet checked in TTS at all.
 
 local runtime_mod = require("sdk.host.runtime")
 local generic_mode = require("sdk.host.generic_mode")
@@ -143,6 +149,13 @@ end
 
 function onObjectStateChange(object, old_state_guid)
     runtime:on_object_event("onObjectStateChange", nil, object, old_state_guid)
+end
+
+-- Chat commands for every player ("!object", "!object N", "!answer ...").
+-- UNVERIFIED in an object script (see the header). Returns nothing: the
+-- message stays visible and the mod's own onChat still runs (EVT-14).
+function onChat(message, sender)
+    runtime:on_chat(message, sender)
 end
 
 -- XML UI handlers. In the merged Global UI they are routed here as
