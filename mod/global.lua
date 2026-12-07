@@ -94,6 +94,27 @@ local function seated_players()
     return list
 end
 
+-- The real host, for checking the player passed to UI handlers (audit SA-2:
+-- the handlers are globals another script could call with a forged player).
+-- Player.getPlayers / getSpectators and Player.host are documented API; that
+-- the host always appears in one of the two lists is UNVERIFIED (owner probe).
+-- If no host is found, host_panel falls back to the argument's own flag.
+local function current_host()
+    if not Player then return nil end
+    for _, name in ipairs({ "getPlayers", "getSpectators" }) do
+        local list_fn = tts_api.field(Player, name) -- Player is userdata in TTS
+        if type(list_fn) == "function" then
+            local ok, list = pcall(list_fn)
+            if ok and type(list) == "table" then
+                for _, p in ipairs(list) do
+                    if tts_api.field(p, "host") == true then return p end
+                end
+            end
+        end
+    end
+    return nil
+end
+
 local function refresh_players(exclude)
     if not panel then return end
     panel:set_players(seated_players(), exclude)
@@ -435,6 +456,7 @@ function onLoad(script_state)
         allow_key_entry = ALLOW_IN_TTS_KEY_ENTRY,
         saved = sections.host_config,
         players = seated_players(),
+        current_host = current_host,
         seat_list = game.seat_list(), -- X and O seats (TTS colours) from the adapter
     })
     flow = connect_flow.new({ saved = sections.connector })

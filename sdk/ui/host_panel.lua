@@ -116,8 +116,28 @@ end
 -- by walking or serializing the controller table.
 local secrets = setmetatable({}, { __mode = "k" })
 
-local function is_host(player)
-    return tts_api.field(player, "host") == true -- players are userdata in TTS
+--- Is `player` the host? TTS passes the clicking Player instance (a userdata,
+-- audit LUA-12) to XML UI handlers, but the handlers are Lua globals, so
+-- another script in the same game could call them with a forged argument
+-- such as `{ host = true }` (audit SA-2). The argument's own `host` flag is
+-- therefore not enough: when `current_host` (opts) names the real host, the
+-- argument must match it - same kind of value (userdata if the real host is
+-- one), same colour and, when known, the same steam_id. If no host can be
+-- found (Player API missing), the flag alone decides, as before.
+-- Limitation: a script can pass the real host's own Player instance (any
+-- script can read Player[colour]); TTS has no isolation between scripts.
+local function is_host(self, player)
+    if tts_api.field(player, "host") ~= true then return false end -- players are userdata in TTS
+    local find = self and self.current_host
+    if type(find) ~= "function" then return true end
+    local ok, real = pcall(find)
+    if not ok or real == nil then return true end
+    if type(real) == "userdata" and type(player) ~= "userdata" then return false end
+    local color = tts_api.field(player, "color")
+    if type(color) ~= "string" or color ~= tts_api.field(real, "color") then return false end
+    local real_id = tts_api.field(real, "steam_id")
+    if real_id ~= nil and tts_api.field(player, "steam_id") ~= real_id then return false end
+    return true
 end
 
 local function bool(v) return v and "true" or "false" end
@@ -155,6 +175,8 @@ Controller.__index = Controller
 -- opts.saved            optional saved table from a previous onSave
 -- opts.players          optional seated players ({color=..., name=...}); new
 --                       seats start as Human where someone sits, else Empty
+-- opts.current_host     optional fn() -> the real host's Player instance (or
+--                       nil), used to check the player passed to handlers
 function M.new(opts)
     assert(type(opts) == "table" and type(opts.ui) == "table", "host_panel.new needs opts.ui")
     local seat_list, err = seats.normalize_seat_list(opts.seat_list, seats.DEFAULT_SEATS)
@@ -166,6 +188,7 @@ function M.new(opts)
     self.version = opts.version
     self.test_connection = opts.test_connection
     self.allow_key_entry = opts.allow_key_entry == true
+    self.current_host = opts.current_host
     self.seat_list = seat_list
     self.config = host_config.from_saved(opts.saved)
     self.occupied = {}
@@ -272,7 +295,7 @@ end
 -- Events (routed from mod/global.lua). All return true if handled.
 
 function Controller:toggle(player, open)
-    if not is_host(player) then return false end
+    if not is_host(self, player) then return false end
     if open == nil then open = not self.panel_open end
     self.panel_open = open
     self:render()
@@ -290,7 +313,7 @@ local function seat_from_id(self, id)
 end
 
 function Controller:on_click(player, id)
-    if not is_host(player) then return false end
+    if not is_host(self, player) then return false end
     local section = section_for(self, id)
     if section then
         if section.on_click then section.on_click(self, player, id) end
@@ -330,7 +353,7 @@ function Controller:on_click(player, id)
 end
 
 function Controller:on_end_edit(player, value, id)
-    if not is_host(player) then return false end
+    if not is_host(self, player) then return false end
     local section = section_for(self, id)
     if section then
         if section.on_end_edit then section.on_end_edit(self, player, value, id) end
@@ -371,7 +394,7 @@ function Controller:on_key_end_edit(player, value, id)
     if id ~= M.IDS.key then return false end
     self.ui.set_attribute(M.IDS.key, "text", "")
     self.applied[M.IDS.key .. "\0text"] = ""
-    if not self.allow_key_entry or not is_host(player) or self.config.mode ~= "custom" then
+    if not self.allow_key_entry or not is_host(self, player) or self.config.mode ~= "custom" then
         return false
     end
     local key = host_config.trim(tostring(value or ""))
@@ -409,7 +432,7 @@ local function describe_result(result, secret)
 end
 
 function Controller:start_test(player)
-    if player ~= nil and not is_host(player) then return false end
+    if player ~= nil and not is_host(self, player) then return false end
     if self.test.state == "testing" then return false end
     local errors = host_config.validate_connection(self.config)
     if host_config.first_message(errors) then

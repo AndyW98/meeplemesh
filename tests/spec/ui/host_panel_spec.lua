@@ -45,6 +45,7 @@ local function new_panel(opts)
     local panel = host_panel.new({
         ui = ui, version = version, test_connection = (not opts.no_tester) and tester.fn or nil,
         allow_key_entry = opts.allow_key_entry, saved = opts.saved, seat_list = opts.seat_list,
+        current_host = opts.current_host,
     })
     panel:render()
     return panel, ui, tester
@@ -473,5 +474,70 @@ describe("sdk.ui.host_panel", function()
         assert.equal("AI", ui.attr(host_panel.seat_ids("Red").kind, "text"))
         assert.equal("Low", ui.attr(host_panel.seat_ids("Red").budget, "text"))
         assert.equal("empty", panel.config.seats.Blue.kind)
+    end)
+
+    -- Audit SA-2 (#65): the UI handlers are globals, so another script in the
+    -- same game could call them with a forged player. MOCK players below.
+    describe("forged players (audit SA-2)", function()
+        local REAL = userdata({ color = "White", steam_name = "Host", steam_id = "76561190000000001", host = true })
+        local function hosted_panel(extra)
+            local o = { current_host = function() return REAL end }
+            for k, v in pairs(extra or {}) do o[k] = v end
+            return new_panel(o)
+        end
+
+        it("accepts the real host's Player instance", function()
+            local panel = hosted_panel()
+            assert.is_true(panel:on_click(REAL, IDS.toggle))
+            assert.is_true(panel:on_end_edit(REAL, "good-model", IDS.model))
+            assert.equal("good-model", panel.config.model)
+        end)
+
+        it("refuses a plain table claiming to be the host", function()
+            local panel, ui = hosted_panel()
+            local forged = { host = true, color = "White", steam_id = "76561190000000001" }
+            assert.is_false(panel:on_click(forged, IDS.toggle))
+            assert.is_false(panel:on_click(forged, IDS.mode))
+            assert.is_false(panel:on_end_edit(forged, "https://evil.example/v1", IDS.base_url))
+            assert.is_false(panel:on_end_edit({ host = true }, "evil-model", IDS.model))
+            assert.is_false(panel:start_test(forged))
+            assert.equal("local", panel.config.mode)
+            assert.equal("", panel.config.model)
+            assert.is_nil(everything_ui_saw(ui):find("evil", 1, true))
+        end)
+
+        it("refuses a host-flagged player with another colour or steam_id", function()
+            local panel = hosted_panel()
+            local other_colour = userdata({ color = "Red", steam_id = "76561190000000001", host = true })
+            local other_id = userdata({ color = "White", steam_id = "76561190000000002", host = true })
+            local no_id = userdata({ color = "White", host = true })
+            assert.is_false(panel:on_click(other_colour, IDS.toggle))
+            assert.is_false(panel:on_click(other_id, IDS.toggle))
+            assert.is_false(panel:on_click(no_id, IDS.toggle))
+            assert.is_false(panel.panel_open)
+        end)
+
+        it("refuses a forged player at the key field and in sections", function()
+            local panel = hosted_panel({ allow_key_entry = true })
+            panel:on_click(REAL, IDS.mode)
+            panel:on_click(REAL, IDS.mode) -- custom
+            local clicked = 0
+            panel:add_section({ owns = function(id) return id == "mm_x" end,
+                on_click = function() clicked = clicked + 1 end })
+            assert.is_false(panel:on_click({ host = true, color = "White" }, "mm_x"))
+            assert.equal(0, clicked)
+            assert.is_false(panel:on_key_end_edit({ host = true, color = "White" }, SECRET, IDS.key))
+            assert.is_false(panel:has_key())
+            assert.is_true(panel:on_key_end_edit(REAL, SECRET, IDS.key))
+            assert.is_true(panel:has_key())
+        end)
+
+        it("falls back to the player's own flag when no host can be found", function()
+            local panel = new_panel({ current_host = function() return nil end })
+            assert.is_true(panel:on_click(HOST, IDS.toggle))
+            local failing = new_panel({ current_host = function() error("no Player API") end })
+            assert.is_true(failing:on_click(HOST, IDS.toggle))
+            assert.is_false(failing:on_click(GUEST, IDS.toggle))
+        end)
     end)
 end)
