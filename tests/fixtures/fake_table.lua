@@ -11,6 +11,15 @@
 --   t.private_areas        -- caller-supplied private areas for observe
 --   t.flip(guid) / t.to_hand(guid, color) / t.to_table(guid) / t.change_guid(old, new)
 --   t.add(spec)            -- add an object; t.remove(guid)
+--   t.exec                 -- injected execution api for sdk/sandbox/execute (#16), see below
+--   t.fail_on(op, guid)    -- fault injection: that exec op raises for that GUID (guid nil = any)
+--   t.presses              -- list of { guid, index, seat } button presses
+--
+-- Physical execution (#16): t.exec mirrors the contract in
+-- sdk/sandbox/execute.lua (zones, set_transform, to_hand, take, put,
+-- take_guid, press). Zones are boxes on the x/z plane; an object moved by
+-- t.exec gets its zone list from its new position. Containers keep entry
+-- records, so a card put into a deck can be taken out again by GUID.
 --
 -- Every private name embeds a per-instance token, so a leak test can search
 -- for an exact string that occurs nowhere else.
@@ -19,8 +28,9 @@ local M = { MOCK = true }
 
 local instances = 0
 
-local function zone(name, kind)
-    return { type = kind or "Scripting", getName = function() return name end, getGUID = function() return "z" .. name:gsub("%W", "") end }
+local function zone(name, kind, position)
+    return { type = kind or "Scripting", getName = function() return name end,
+        getGUID = function() return "z" .. name:gsub("%W", "") end, _position = position }
 end
 
 local function make(spec, zones)
@@ -33,7 +43,10 @@ local function make(spec, zones)
     function o.getQuantity() return spec.quantity or -1 end
     function o.getColorTint() return spec.tint or { r = 1, g = 1, b = 1 } end
     function o.getPosition() return spec.position or { x = 1.234, y = 2.5, z = -7.891 } end
-    function o.getRotation() return { x = 0, y = 180, z = spec.face_down and 180 or 0 } end
+    function o.getRotation()
+        if spec.rotation then return spec.rotation end
+        return { x = 0, y = 180, z = spec.face_down and 180 or 0 }
+    end
     function o.getLock() return spec.locked == true end
     function o.getZones()
         local out = {}
@@ -47,11 +60,19 @@ local function make(spec, zones)
         return out
     end
     if spec.contents then
+        -- Entries: { name, guid, spec (an object put in earlier, or nil) }.
+        spec._entries = spec._entries or {}
+        if #spec._entries == 0 then
+            for i, name in ipairs(spec.contents) do
+                spec._entries[i] = { name = name, guid = spec.guid .. "c" .. i }
+            end
+        end
         function o.getObjects()
             local out = {}
-            for i, name in ipairs(spec.contents) do out[i] = { name = name, guid = spec.guid .. "c" .. i, index = i - 1 } end
+            for i, e in ipairs(spec._entries) do out[i] = { name = e.name, guid = e.guid, index = i - 1 } end
             return out
         end
+        function o.getQuantity() return #spec._entries end
     end
     return o
 end
@@ -62,11 +83,11 @@ function M.new()
     local function secret(label) return label .. "-" .. token end
 
     local zones = {
-        ["Region 1"] = zone("Region 1"),
-        ["Region 2"] = zone("Region 2"),
-        ["Blue Vault"] = zone("Blue Vault", "Hidden"),
-        ["Red Reserve"] = zone("Red Reserve"),
-        ["Blue Reserve"] = zone("Blue Reserve"),
+        ["Region 1"] = zone("Region 1", nil, { x = 0, y = 1, z = 0 }),
+        ["Region 2"] = zone("Region 2", nil, { x = 10, y = 1, z = 0 }),
+        ["Blue Vault"] = zone("Blue Vault", "Hidden", { x = -20, y = 1, z = 0 }),
+        ["Red Reserve"] = zone("Red Reserve", nil, { x = 20, y = 1, z = 10 }),
+        ["Blue Reserve"] = zone("Blue Reserve", nil, { x = 20, y = 1, z = -10 }),
     }
 
     local secrets = {
@@ -181,6 +202,124 @@ function M.new()
             for i, g in ipairs(list) do if g == old then list[i] = new end end
         end
     end
+
+    -- Execution api (#16) -------------------------------------------------
+    -- MOCK: imitates the physical results of sdk/sandbox/execute.live_exec;
+    -- nothing here is real TTS behaviour.
+    local fails = {}
+    t.presses = {}
+    function t.fail_on(op, guid) fails[#fails + 1] = { op = op, guid = guid } end
+    function t.clear_faults() fails = {} end
+    local function check_fault(op, guid)
+        for _, f in ipairs(fails) do
+            if f.op == op and (f.guid == nil or f.guid == guid) then error("MOCK fault: " .. op, 0) end
+        end
+    end
+    local HALF = 2 -- zone half-size on x and z
+    local function zones_at(p)
+        local out = {}
+        for name, z in pairs(zones) do
+            local c = z._position
+            if math.abs(p.x - c.x) <= HALF and math.abs(p.z - c.z) <= HALF then out[#out + 1] = name end
+        end
+        table.sort(out)
+        return out
+    end
+    t.zones_at = zones_at
+    local function place(spec, pos, rot)
+        spec.position = { x = pos.x, y = pos.y, z = pos.z }
+        if rot then
+            spec.rotation = { x = rot.x, y = rot.y, z = rot.z }
+            local zr = rot.z % 360
+            spec.face_down = zr > 90 and zr < 270
+            by_guid[spec.guid].is_face_down = spec.face_down
+        end
+        spec.zones = zones_at(pos)
+    end
+    local function new_guid(base)
+        local n, g = 0
+        repeat
+            n = n + 1
+            g = base .. "t" .. n
+        until not by_guid[g]
+        return g
+    end
+    t.exec = {
+        zones = function()
+            local out = {}
+            for name, z in pairs(zones) do
+                out[#out + 1] = { name = name, hidden = z.type == "Hidden", position = z._position }
+            end
+            table.sort(out, function(a, b) return a.name < b.name end)
+            return out
+        end,
+        set_transform = function(guid, pos, rot)
+            check_fault("set_transform", guid)
+            local o = by_guid[guid]
+            if not o then return nil, "no object" end
+            from_hands(guid)
+            place(o._spec, pos, rot)
+            return true
+        end,
+        to_hand = function(guid, color)
+            check_fault("to_hand", guid)
+            if not by_guid[guid] then return nil, "no object" end
+            t.to_hand(guid, color)
+            by_guid[guid]._spec.zones = nil
+            return true
+        end,
+        take = function(container_guid, dest)
+            check_fault("take", container_guid)
+            local c = by_guid[container_guid]
+            local entries = c and c._spec._entries
+            if not entries or #entries == 0 then return nil, "empty" end
+            local e = table.remove(entries, 1)
+            local spec = e.spec or { guid = new_guid(container_guid), type = c._spec.type == "Deck" and "Card"
+                or "Generic", name = e.name }
+            spec.guid = spec.guid or new_guid(container_guid)
+            if by_guid[spec.guid] then spec.guid = new_guid(container_guid) end
+            add(spec)
+            if dest.hand then
+                t.to_hand(spec.guid, dest.hand)
+            else
+                place(spec, dest.position, dest.rotation)
+            end
+            return spec.guid
+        end,
+        put = function(container_guid, guid)
+            check_fault("put", guid)
+            local c = by_guid[container_guid]
+            local o = by_guid[guid]
+            if not (c and c._spec._entries and o) then return nil, "no container" end
+            from_hands(guid)
+            t.remove(guid)
+            local entries = c._spec._entries
+            entries[#entries + 1] = { name = o._spec.name or "", guid = guid, spec = o._spec }
+            return true
+        end,
+        take_guid = function(container_guid, guid, dest)
+            check_fault("take_guid", guid)
+            local c = by_guid[container_guid]
+            local entries = c and c._spec._entries
+            if not entries then return nil, "no container" end
+            for i, e in ipairs(entries) do
+                if e.guid == guid then
+                    table.remove(entries, i)
+                    local spec = e.spec or { guid = guid, type = "Card", name = e.name }
+                    spec.guid = guid
+                    add(spec)
+                    if dest.hand then t.to_hand(guid, dest.hand) else place(spec, dest.position, dest.rotation) end
+                    return guid
+                end
+            end
+            return nil, "not in container"
+        end,
+        press = function(guid, index, seat)
+            check_fault("press", guid)
+            t.presses[#t.presses + 1] = { guid = guid, index = index, seat = seat }
+            return true
+        end,
+    }
     return t
 end
 
