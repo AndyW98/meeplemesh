@@ -11,7 +11,7 @@ Status: helpers are added by #3, #4 and #5 as they need them. Unit tests are
 
 | File | Role | Issue |
 | --- | --- | --- |
-| `observation.lua` | Seat-isolated capture of `observe(seat)` + `legalActions(seat)`; the only agent prompt builder | #5 |
+| `observation.lua` | Seat-isolated capture of `observe(seat)` + optional `legalActions(seat)` (without it the prompt says actions are not pre-checked); the only agent prompt builder | #5, #64 |
 | `redact.lua` | Redact keys/control characters and truncate text for logs and feedback | #5 |
 
 See [docs/developer/agents.md](../../docs/developer/agents.md#isolation).
