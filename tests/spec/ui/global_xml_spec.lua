@@ -4,6 +4,7 @@
 
 local host_panel = require("sdk.ui.host_panel")
 local seats = require("sdk.ui.seats")
+local generic_section = require("sdk.ui.generic_section")
 
 local function read_xml()
     local fh = assert(io.open("mod/global.xml", "r"))
@@ -75,7 +76,7 @@ describe("mod/global.xml", function()
             end
             assert.is_true(tag ~= nil)
         end
-        assert.equal(2, #top)
+        assert.equal(3, #top) -- toggle, panel, generic-game window (#16)
         for _, body in ipairs(top) do
             assert.truthy(body:find('visibility="Host"', 1, true), body)
         end
@@ -124,5 +125,17 @@ describe("mod/global.xml", function()
         end
         assert.equal("false", by_id.mm_adj_more.attrs.active)
         assert.equal("false", by_id.mm_adj_status.attrs.active)
+    end)
+
+    it("has the generic-game window (#16): host only, hidden until generic mode renders it", function()
+        local root = by_id[generic_section.IDS.root]
+        assert.equal("Host", root.attrs.visibility)
+        assert.equal("false", root.attrs.active)
+        for _, id in ipairs(generic_section.all_ids()) do
+            assert.is_table(by_id[id], id .. " missing")
+        end
+        for i = 1, generic_section.QUESTION_ROWS do
+            assert.equal("mmUiEndEdit", by_id[generic_section.question_ids(i).answer].attrs.onEndEdit)
+        end
     end)
 end)
