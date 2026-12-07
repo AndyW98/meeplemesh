@@ -25,4 +25,17 @@ function M.field(value, key)
     return nil
 end
 
+--- Call `value[method](...)` and return its first result, or nil when the
+-- value is not an API value, has no such member, or the call raises. Never
+-- raises. TTS object methods are called with dot syntax (no self), as the
+-- API docs show them (e.g. `object.getName()`). Used by sdk/sandbox/reader.lua
+-- so a missing or failing getter on one object never breaks a table read.
+function M.call(value, method, ...)
+    local f = M.field(value, method)
+    if f == nil then return nil end
+    local ok, result = pcall(f, ...)
+    if ok then return result end
+    return nil
+end
+
 return M
