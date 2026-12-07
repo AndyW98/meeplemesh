@@ -1,5 +1,12 @@
 # Coding agent instructions
-Read README and docs before work. Follow issue acceptance criteria and iteration order. Planning setup does not authorize implementation yet. Keep SDK game-independent; adapters own rules. Use small reviewable commits and tests; no arbitrary model-generated Lua execution. Preserve private information, redact logs, never commit keys, copyrighted assets or rulebooks. Use local development saves, never publish Workshop content without explicit approval. Verify APIs and licenses from primary sources; label untested assumptions. Report blockers and actual test results. Do not close issues until acceptance criteria are verified.
+
+## Product intent and architectural invariants (non-negotiable)
+Read [docs/PRODUCT_INTENT.md](docs/PRODUCT_INTENT.md) before any work. In short: MeepleMesh is a **game-agnostic AI seat at an existing TTS table**, not a rules engine. The existing mod owns the physical table; rules are agent context; actions are generic physical interactions; illegal moves are disputed by humans; adapters, mapping files, labels and vision are **optional** and must never be required for baseline play; hidden information and API keys are always protected; text-only models must work.
+
+Every issue, PR and design choice must answer: **Does this improve interaction with arbitrary games, or does it hard-code one game's rules?** Do not implement game-specific rules engines. Root and TI4 are compatibility tests of the generic system, not implementation projects. Unresolved critical/high findings from the credential audit (#65) block distribution.
+
+## General
+Read README and docs before work. Follow issue acceptance criteria and iteration order. Planning setup does not authorize implementation yet. Keep the SDK game-independent; optional adapters may add game-specific checks but nothing may depend on them. Use small reviewable commits and tests; no arbitrary model-generated Lua execution. Preserve private information, redact logs, never commit keys, copyrighted assets or rulebooks. Use local development saves, never publish Workshop content without explicit approval. Verify APIs and licenses from primary sources; label untested assumptions. Report blockers and actual test results. Do not close issues until acceptance criteria are verified.
 
 ## Required development workflow
 

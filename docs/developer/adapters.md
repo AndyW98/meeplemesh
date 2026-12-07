@@ -1,5 +1,14 @@
 # Building an adapter, using tic-tac-toe as the example
 
+!!! important "Adapters are optional"
+    MeepleMesh plays existing TTS games **without** an adapter: the generic sandbox (`sdk/sandbox`,
+    iteration 4) observes the table, the model reads the rules you provide, and players dispute
+    illegal moves. See [product intent](../PRODUCT_INTENT.md) and
+    [architecture](../ARCHITECTURE.md#seat-interface-generic-mode). An adapter is an **optional
+    enhancement** for a game where you want rule checks, scoring or automation, such as the
+    tic-tac-toe reference below. Its `legalActions`, `validate` and `victory` functions are
+    optional capabilities, not requirements for playing a game.
+
 An **adapter** teaches MeepleMesh one game: its rules, what each seat may
 see, which actions are legal and how the game's pieces sit on the TTS table.
 The SDK (`sdk/`) stays game-independent; everything about a game lives in
