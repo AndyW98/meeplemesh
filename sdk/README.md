@@ -21,3 +21,4 @@ Each module returns a table and loads its dependencies with
 | `ui/` | Host configuration and per-seat model UI | #4 |
 | `board/` | GUID-to-entity mapping, reconciliation, animations, human action capture | later |
 | `security/` | Seat-scoped observations, permissions, secret handling | #3, #4, #5 |
+| `sandbox/` | Generic mode: table reader, object descriptors, stable handles, per-seat observations (no rules engine needed) | #14, #15 |
