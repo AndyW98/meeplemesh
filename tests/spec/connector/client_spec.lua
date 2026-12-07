@@ -155,6 +155,13 @@ describe("sdk.connector.client", function()
         c:models(47326, "openai", function(list) models = list end)
         env:respond(5, { is_error = true, error = "x" })
         assert.same({}, models)
+
+        -- OpenRouter lists about 460 models: all of them come through.
+        local ids = {}
+        for i = 1, 460 do ids[i] = '"vendor/model-' .. i .. '"' end
+        c:models(47326, "openrouter", function(list) models = list end)
+        env:respond(6, { response_code = 200, text = '{"models":[' .. table.concat(ids, ",") .. "]}" })
+        assert.equal(460, #models)
     end)
 
     it("recognises TTS refusal messages (heuristic until probe P04)", function()
