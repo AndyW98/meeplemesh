@@ -62,6 +62,7 @@ nav:
       - TTS API audit: developer/tts-api-audit.md
       - Providers: developer/providers.md
       - Agent queue: developer/agents.md
+      - Generic sandbox: developer/sandbox.md
       - Building an adapter: developer/adapters.md
       - Update checks: developer/update-checks.md
       - Connector: developer/connector.md
