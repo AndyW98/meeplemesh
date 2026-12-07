@@ -446,12 +446,14 @@ end
 
 --- Desired state of every element: { [id] = { [attr] = string } }.
 -- attr "value" means element text (UI.setValue); others are attributes.
+-- Button labels use the "text" attribute: in TTS UI.setValue does not
+-- relabel a Button (audit UI-15, #56).
 function Controller:desired()
     local IDS, cfg, d = M.IDS, self.config, {}
     set(d, IDS.panel, "active", bool(self.panel_open))
     set(d, IDS.version, "value", self.version and self.version.describe() or "")
 
-    set(d, IDS.mode, "value", host_config.MODE_LABELS[cfg.mode] or "?")
+    set(d, IDS.mode, "text", host_config.MODE_LABELS[cfg.mode] or "?")
     local hints = {
         ["local"] = "Runs a model server on this computer, e.g. Ollama or LM Studio. No key needed.",
         connector = "Your provider key stays in the MeepleMesh Connector on this computer, never in TTS.",
@@ -460,7 +462,7 @@ function Controller:desired()
     set(d, IDS.mode_hint, "value", hints[cfg.mode] or "")
     set(d, IDS.preset_row, "active", bool(cfg.mode == "local"))
     local preset = host_config.local_preset(cfg.preset)
-    set(d, IDS.preset, "value", preset and preset.label or "Other local URL")
+    set(d, IDS.preset, "text", preset and preset.label or "Other local URL")
     -- Reserved for #37's guided Connector setup; shown in connector mode.
     set(d, IDS.connect_slot, "active", bool(cfg.mode == "connector"))
 
@@ -488,11 +490,11 @@ function Controller:desired()
         local seat_errors = host_config.validate_seat(seat, self.occupied[name])
         set(d, ids.row, "active", "true")
         set(d, ids.label, "value", name)
-        set(d, ids.kind, "value", host_config.SEAT_KIND_LABELS[seat.kind] or "?")
+        set(d, ids.kind, "text", host_config.SEAT_KIND_LABELS[seat.kind] or "?")
         local ai = seat.kind == "ai"
         set(d, ids.model, "text", seat.model or "")
         set(d, ids.model, "interactable", bool(ai))
-        set(d, ids.budget, "value", host_config.BUDGET_LABELS[seat.budget] or "?")
+        set(d, ids.budget, "text", host_config.BUDGET_LABELS[seat.budget] or "?")
         set(d, ids.budget, "interactable", bool(ai))
         set(d, ids.timeout, "text", timeout_text(seat.timeout_s))
         set(d, ids.timeout, "interactable", bool(ai))

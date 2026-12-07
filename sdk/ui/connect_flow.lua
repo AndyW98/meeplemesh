@@ -453,9 +453,9 @@ function Flow:render(ctrl, d)
     set(d, IDS.panel, "active", bool(in_flow))
     set(d, IDS.choices, "active", bool(self.view == "choices"))
     set(d, IDS.cloud, "active", bool(self.view == "cloud"))
-    set(d, IDS.choose_local, "value", host_config.MODE_LABELS["local"])
-    set(d, IDS.choose_cloud, "value", "Cloud provider (uses MeepleMesh Connector)")
-    set(d, IDS.choose_custom, "value", host_config.MODE_LABELS.custom)
+    set(d, IDS.choose_local, "text", host_config.MODE_LABELS["local"])
+    set(d, IDS.choose_cloud, "text", "Cloud provider (uses MeepleMesh Connector)")
+    set(d, IDS.choose_custom, "text", host_config.MODE_LABELS.custom)
 
     local summary, summary_level = self:summary()
     set(d, IDS.summary, "value", summary)
@@ -484,12 +484,12 @@ function Flow:render(ctrl, d)
     set(d, IDS.settings_url, "text", show_settings and self.status.settings_url or "")
 
     set(d, IDS.connected_row, "active", bool(connected))
-    set(d, IDS.provider, "value", "Provider: " .. self:provider_label(self.provider))
+    set(d, IDS.provider, "text", "Provider: " .. self:provider_label(self.provider))
     local model = ctrl.config.model ~= "" and ctrl.config.model or "(none)"
     if #self.models > 0 then
-        set(d, IDS.model, "value", "Model: " .. model)
+        set(d, IDS.model, "text", "Model: " .. model)
     else
-        set(d, IDS.model, "value", "Model: " .. model .. " (type another in settings)")
+        set(d, IDS.model, "text", "Model: " .. model .. " (type another in settings)")
     end
     set(d, IDS.model, "interactable", bool(#self.models > 0))
     set(d, IDS.test, "interactable", bool(connected and ctrl.test.state ~= "testing"))

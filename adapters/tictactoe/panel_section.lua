@@ -71,7 +71,7 @@ function M.new(opts)
         set(d, M.IDS.title, "value", "Tic-tac-toe")
         set(d, M.IDS.status, "value", text(s.game))
         set(d, M.IDS.ai_status, "value", text(s.ai))
-        set(d, M.IDS.ai, "value", s.ai_running and "Pause AI" or "Start AI")
+        set(d, M.IDS.ai, "text", s.ai_running and "Pause AI" or "Start AI")
         set(d, M.IDS.retry, "active", s.can_retry and "true" or "false")
     end
 

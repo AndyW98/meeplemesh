@@ -113,9 +113,9 @@ describe("sdk.ui.connect_flow (Connect a model)", function()
         assert.equal("true", attr("mm_flow", "active"))
         assert.equal("true", attr("mm_flow_choices", "active"))
         assert.equal("false", attr("mm_flow_cloud", "active"))
-        assert.equal("Local model on this computer (no key)", values.mm_flow_choose_local)
-        assert.equal("Cloud provider (uses MeepleMesh Connector)", values.mm_flow_choose_cloud)
-        assert.equal("Advanced: custom endpoint", values.mm_flow_choose_custom)
+        assert.equal("Local model on this computer (no key)", attr("mm_flow_choose_local", "text"))
+        assert.equal("Cloud provider (uses MeepleMesh Connector)", attr("mm_flow_choose_cloud", "text"))
+        assert.equal("Advanced: custom endpoint", attr("mm_flow_choose_custom", "text"))
         assert.equal(0, #env.requests) -- nothing is probed until the host picks the cloud option
     end)
 
@@ -201,12 +201,12 @@ describe("sdk.ui.connect_flow (Connect a model)", function()
         assert.equal("connector", panel.config.mode)
         assert.equal("http://127.0.0.1:47326/p/openai/v1", panel.config.base_url)
         assert.equal("gpt-test", panel.config.model)
-        assert.equal("Provider: OpenAI", values.mm_flow_provider)
+        assert.equal("Provider: OpenAI", attr("mm_flow_provider", "text"))
         -- model list from the Connector
         respond("/meeplemesh/models", { response_code = 200, text = '{"models":["gpt-a","gpt-test","gpt-z"]}' })
         panel:on_click(host, "mm_flow_model")
         assert.equal("gpt-z", panel.config.model)
-        assert.equal("Model: gpt-z", values.mm_flow_model)
+        assert.equal("Model: gpt-z", attr("mm_flow_model", "text"))
         -- connected: polling stops
         local n = #env.requests
         env.wait:advance(30)
