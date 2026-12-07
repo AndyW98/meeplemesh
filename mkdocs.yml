@@ -74,6 +74,7 @@ nav:
       - "Iteration 1 acceptance criteria": iterations/iteration-1-acceptance-criteria.md
       - "Iteration 1 checkpoint": iterations/iteration-1-checkpoint.md
       - "Iteration 2 checkpoint": iterations/iteration-2-checkpoint.md
+      - "Iteration 4 checkpoint": iterations/iteration-4-checkpoint.md
   - Testing:
       - "Iteration 3 in-game test plan": testing/iteration-3-in-game.md
       - "Root baseline test plan": testing/root-baseline.md
