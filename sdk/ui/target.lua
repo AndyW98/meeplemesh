@@ -109,7 +109,8 @@ function M.new(options)
     local strategy = options.strategy
     if not M.STRATEGIES[strategy] then return nil, "unknown UI strategy " .. tostring(strategy) end
     if type(options.panel) ~= "table" or #options.panel == 0 then return nil, "panel XML is missing" end
-    local ui = strategy == "global_merge" and options.ui or options.object_ui
+    local ui = options.object_ui
+    if strategy == "global_merge" then ui = options.ui end
     if not tts_api.is_api(ui) then return nil, "no UI instance for " .. strategy end
     if strategy == "global_merge" and (type(options.owner) ~= "string" or options.owner == "") then
         return nil, "global_merge needs the controller's GUID"
