@@ -15,6 +15,7 @@
 -- Lua 5.2 / MoonSharp only (audit D2).
 
 local client_mod = require("sdk.connector.client")
+local tts_api = require("sdk.tts_api")
 local host_config = require("sdk.ui.host_config")
 
 local M = {}
@@ -131,7 +132,7 @@ end
 
 function Flow:wait_api()
     local w = self.wait or rawget(_G, "Wait")
-    if type(w) == "table" and type(w.time) == "function" then return w end
+    if type(tts_api.field(w, "time")) == "function" then return w end -- userdata in TTS
     return nil
 end
 

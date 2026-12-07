@@ -36,6 +36,7 @@
 --     transaction owns the bump instead (see sdk/state/README.md).
 
 local session_mod = require("sdk.agents.session")
+local tts_api = require("sdk.tts_api")
 local agent_log = require("sdk.agents.log")
 local observation = require("sdk.security.observation")
 local redact = require("sdk.security.redact")
@@ -56,7 +57,7 @@ Queue.__index = Queue
 
 local function default_timer()
     local wait = rawget(_G, "Wait")
-    if type(wait) ~= "table" or type(wait.time) ~= "function" then return nil end
+    if type(tts_api.field(wait, "time")) ~= "function" then return nil end -- userdata in TTS
     return {
         after = function(seconds, fn) return wait.time(fn, seconds) end,
         cancel = function(id) if id ~= nil and type(wait.stop) == "function" then wait.stop(id) end end,
@@ -65,7 +66,8 @@ end
 
 local function default_clock()
     local time = rawget(_G, "Time")
-    if type(time) == "table" and type(time.time) == "number" then return time.time end
+    local now = tts_api.field(time, "time") -- Time is userdata in TTS
+    if type(now) == "number" then return now end
     return os.time()
 end
 

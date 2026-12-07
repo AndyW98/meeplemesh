@@ -19,6 +19,7 @@
 -- can update the connection settings with controller:update_connection().
 
 local host_config = require("sdk.ui.host_config")
+local tts_api = require("sdk.tts_api")
 local seats = require("sdk.ui.seats")
 
 local M = {}
@@ -91,7 +92,7 @@ local MAX_STATUS = 200
 local secrets = setmetatable({}, { __mode = "k" })
 
 local function is_host(player)
-    return type(player) == "table" and player.host == true
+    return tts_api.field(player, "host") == true -- players are userdata in TTS
 end
 
 local function bool(v) return v and "true" or "false" end

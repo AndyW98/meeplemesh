@@ -8,6 +8,7 @@
 -- board reconciler and adjudicator (sdk/board) and the save (sdk/state).
 
 local version = require("sdk.version")
+local tts_api = require("sdk.tts_api")
 local host_panel = require("sdk.ui.host_panel")
 local connect_flow = require("sdk.ui.connect_flow")
 local adjudication_section = require("sdk.ui.adjudication_section")
@@ -104,7 +105,8 @@ end
 -- Seconds for the suppression guard and the state's event log. Time.time is
 -- documented as seconds since load (unverified, P05); os.time() otherwise.
 local function clock()
-    if type(Time) == "table" and type(Time.time) == "number" then return Time.time end
+    local now = tts_api.field(Time, "time") -- Time is userdata in TTS
+    if type(now) == "number" then return now end
     return os.time()
 end
 
