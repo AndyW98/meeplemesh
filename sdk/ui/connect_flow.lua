@@ -67,8 +67,9 @@ M.STEPS = {
 -- #58: TTS (v20.0.2 beta) may hold the request to the Connector until the
 -- host answers its separate "Network access" prompt; the Lua API shows no
 -- state for that wait, so pending states carry this conditional hint.
-M.NETWORK_HINT = "Still waiting? If Tabletop Simulator shows a \"Network access\" prompt for "
-    .. client_mod.HOST .. " (port " .. client_mod.DEFAULT_PORT .. "), allow it. The check goes on once you answer."
+M.NETWORK_HINT = "Still waiting? Tabletop Simulator may be asking for network access: click the shield icon at "
+    .. "the bottom left of the screen and allow " .. client_mod.HOST .. " (port " .. client_mod.DEFAULT_PORT
+    .. "). The check goes on once you answer."
 
 -- state -> { level, status text, next step } ("%s" = provider label)
 M.STATES = {

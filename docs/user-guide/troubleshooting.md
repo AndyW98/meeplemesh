@@ -5,9 +5,9 @@
 
 | Symptom | Likely cause | Status |
 |---|---|---|
-| Panel stays on "Testing connection..." (or "Looking for the MeepleMesh Connector...") | Tabletop Simulator may be waiting for you to allow the address in its separate **Network access** prompt. Allow the host and port the panel names; the test continues. | implemented, mocked tests only; prompt seen in TTS v20.0.2 beta (#58) |
-| Game section says "AI ready: press Start AI" after a successful connection test | The AI never starts by itself, also after loading a save. Press **Start AI**. | implemented (#57) |
-| Panel says "AI paused. ...AI move did not go through" after loading | A move failed before the save. Press **Start AI**: it asks the model for that move again. | implemented (#57) |
+| Panel stays on "Testing connection..." (or "Looking for the MeepleMesh Connector...") | Tabletop Simulator may be waiting for you to allow the address. Click the **shield icon** at the bottom left of the screen (next to chat) and allow the host and port the panel names; the test continues. | implemented; checked in TTS v20.0.2 beta for a loopback test (#58) |
+| Game section says "AI ready: press Start AI" after a successful connection test | The AI never starts by itself, also after loading a save. Press **Start AI**. | implemented; checked in TTS v20.0.2 beta (#57) |
+| Panel says "AI paused. ...AI move did not go through" after loading | A move failed before the save. Press **Start AI**: it asks the model for that move again. | implemented; checked in TTS v20.0.2 beta (#57) |
 | Panel says "...AI move needs you: the model service refused the API key" | The key is wrong, expired or missing. Fix it (in the Connector, or your model service), then press **Retry AI move**. | implemented, mocked tests only (not yet checked in TTS) |
 | Panel says "...the model service rejected the request" | The address or model name is wrong. Check them in the MeepleMesh panel, then press **Retry AI move**. | implemented, mocked tests only (not yet checked in TTS) |
 | Panel says "...the model service is not answering" | Your model server or the MeepleMesh Connector is not running, or the network is down. Start it, then press **Retry AI move**. The game is unchanged. | implemented, mocked tests only (not yet checked in TTS) |

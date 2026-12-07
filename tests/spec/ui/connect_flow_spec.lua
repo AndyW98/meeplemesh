@@ -343,7 +343,8 @@ describe("sdk.ui.connect_flow (Connect a model)", function()
         nobody_home()
         assert.equal("searching", flow.state)
         -- #58: while TTS may be waiting for its Network access prompt, the next step says so
-        assert.truthy(values.mm_flow_next:find("\"Network access\" prompt for 127.0.0.1 (port 47326)", 1, true),
+        assert.truthy(values.mm_flow_next:find("shield icon at the bottom left of the screen and allow 127.0.0.1 "
+            .. "(port 47326)", 1, true),
             values.mm_flow_next)
         local n = #env.requests
         env.wait:advance(60)

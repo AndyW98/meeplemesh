@@ -241,8 +241,9 @@ describe("sdk.ui.host_panel", function()
             assert.equal("false", ui.attr(IDS.test, "interactable"))
             -- #58: while pending, a conditional hint names TTS's Network access prompt and the address
             assert.equal("true", ui.attr(IDS.test_hint, "active"))
-            assert.equal("Still waiting? If Tabletop Simulator shows a \"Network access\" prompt, allow "
-                .. "127.0.0.1:11434 there. The test goes on once you answer.", ui.values[IDS.test_hint])
+            assert.equal("Still waiting? Tabletop Simulator may be asking for network access: click the "
+                .. "shield icon at the bottom left of the screen and allow 127.0.0.1:11434. The test goes on "
+                .. "once you answer.", ui.values[IDS.test_hint])
             assert.equal(1, #tester.calls)
             assert.same({ mode = "local", base_url = "http://127.0.0.1:11434/v1", model = "llama3",
                 timeout_s = 60, budget = "medium" }, tester.calls[1].config)
@@ -262,7 +263,7 @@ describe("sdk.ui.host_panel", function()
             assert.equal("h:1", host_panel.endpoint_label("http://user:pw@h:1/v1"))
             assert.is_nil(host_panel.endpoint_label("not a url"))
             assert.is_nil(host_panel.endpoint_label(nil))
-            assert.truthy(host_panel.network_hint(nil):find("allow this address there", 1, true))
+            assert.truthy(host_panel.network_hint(nil):find("and allow this address. The test", 1, true))
         end)
 
         local classes = { "invalid_config", "network", "timeout", "auth", "rate_limit", "server", "malformed",

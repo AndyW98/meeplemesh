@@ -75,7 +75,7 @@ M.KEY_WARNING_ENABLED = "Warning: this field is NOT masked. The key is kept in m
 
 M.CLASS_HINTS = {
     invalid_config = "Check the settings above.",
-    network = "Is the server running, the URL right and TTS's Network access prompt allowed?",
+    network = "Is the server running and the URL right? Check TTS's network access (shield icon, bottom left).",
     timeout = "No answer in time. Try a longer timeout.",
     auth = "The endpoint rejected the credentials.",
     rate_limit = "Rate limited by the provider. Wait and retry.",
@@ -101,14 +101,14 @@ function M.endpoint_label(url)
 end
 
 --- Hint shown while a connection test is pending (#58). TTS (v20.0.2 beta)
--- can hold a script's web request until the host answers its separate
--- "Network access" prompt, and the Lua API exposes no state for that wait
+-- can hold a script's web request until the host answers its "Network
+-- access" prompt (opened from a shield icon at the bottom left), and the Lua API exposes no state for that wait
 -- (WebRequest has only is_done / is_error / error; audit WR-22), so the
 -- hint is conditional.
 function M.network_hint(label)
     local where = label or "this address"
-    return "Still waiting? If Tabletop Simulator shows a \"Network access\" prompt, allow " .. where
-        .. " there. The test goes on once you answer."
+    return "Still waiting? Tabletop Simulator may be asking for network access: click the shield icon at "
+        .. "the bottom left of the screen and allow " .. where .. ". The test goes on once you answer."
 end
 
 -- Secrets live here, keyed weakly by controller, so they are not reachable

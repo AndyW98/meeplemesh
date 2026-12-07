@@ -56,9 +56,10 @@ progress. The result shows "Connected to `<model>` in `<n>` ms" or "Failed
 `timeout`, `auth`, `rate_limit`, `server`, `malformed`, `empty`, `refusal`.
 
 The first time MeepleMesh contacts an address, Tabletop Simulator may ask
-you to allow it in a separate **Network access** prompt. While you have not
-answered, the panel stays on "Testing connection..." and shows which address
-(host and port) to allow. TTS's scripting API does not say whether that prompt
+you to allow it. A **shield icon** appears at the bottom left of the screen,
+next to the chat button: click it to open the **Network access** prompt. While
+you have not answered, the panel stays on "Testing connection..." and shows
+which address (host and port) to allow; the test finishes once you allow it. TTS's scripting API does not say whether that prompt
 is open, so the hint appears for every pending test (#58).
 
 A successful test does not start the AI: the game section then says
