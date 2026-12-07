@@ -206,7 +206,7 @@ describe("sdk/host/generic_mode in the runtime (mocked end to end)", function()
 
     it("answers a player's '!object' with no move privately", function()
         start()
-        rt:on_chat("!object", guest)
+        assert.is_nil(rt:on_chat("!object", guest)) -- nothing returned: the message stays visible (EVT-14)
         assert.same({ to = "Blue", message = "[MeepleMesh] There is no AI move to object to.", color = nil },
             env.broadcast[#env.broadcast])
         rt:on_chat("hello", guest) -- ordinary chat: nothing
