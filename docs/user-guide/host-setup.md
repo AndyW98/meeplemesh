@@ -118,8 +118,12 @@ saved with the game (Global `onSave`) and restored when it loads or rewinds.
   kept in memory only, is never saved, printed or shown, and must be typed
   again after every load or rewind. The field is **not masked**, so anyone
   looking at your screen can read it while you type.
+  The key is only sent to `https://` addresses or to this computer, never over
+  plain `http://` to another machine.
 - Never type a key into chat, notes, the notebook or a script: those are
   shared and/or saved.
+- To change or revoke a key, see
+  [Change or revoke your key](connect-cloud-model.md#change-or-revoke-your-key).
 
 ## Manual in-game checklist (not yet run)
 

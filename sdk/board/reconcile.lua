@@ -5,7 +5,7 @@
 --       registry = reg,         -- sdk/board/registry: GUID <-> entity mapping
 --       guard = guard,          -- sdk/board/suppress: our own moves, ignored
 --       state = state_mod,      -- sdk/state/state: the one authoritative state
---       adapter = game_adapter, -- interpret / validate / apply (game rules)
+--       adapter = game_adapter, -- OPTIONAL interpret / validate / apply (game rules)
 --       on_revert = function(guid, entity, reason) ... move the object back ... end,
 --       adjudicator = adjudicate_queue, -- OPTIONAL sdk/board/adjudicate queue
 --   }))
@@ -25,6 +25,16 @@
 -- back in on_revert. When an OPTIONAL adjudicator (a sdk/board/adjudicate
 -- queue, issue #9) is wired in, a move that validate() refuses is queued for
 -- the host to adjudicate instead of being reverted automatically.
+--
+-- Generic mode (issue #64: rules engines are optional): the adapter, and
+-- each of its three functions, is OPTIONAL. Without interpret, the action is
+-- { type = event.kind, entity, guid, data }. Without validate, the move is an
+-- accepted fact: no revert, no adjudication (humans dispute moves at the
+-- table). Without apply, nothing changes in the canonical state, but the move
+-- still goes through ONE state transaction (expected revision, idempotency
+-- key, revision bump, one "human_move" event carrying only the action type,
+-- actor and entity id - never event data). A full adapter behaves exactly as
+-- before.
 --
 -- Adapter contract (the adapter owns the interpret/validate/apply rules,
 -- this module owns the order of checks and the plumbing):
@@ -83,11 +93,12 @@ end
 local Reconciler = {}
 Reconciler.__index = Reconciler
 
---- New reconciler. options (all required): registry (a sdk/board/registry
+--- New reconciler. options (required): registry (a sdk/board/registry
 -- with entity_for), guard (a sdk/board/suppress with is_suppressed), state
--- (a sdk/state/state with transact and revision), adapter (interpret,
--- validate and apply - see the contract in the header) and on_revert, a
+-- (a sdk/state/state with transact and revision), and on_revert, a
 -- function called as on_revert(guid, entity, reason) when a move is undone.
+-- adapter is OPTIONAL (nil or a table whose interpret, validate and apply are
+-- each a function or absent - see generic mode in the header).
 -- Optional: adjudicator, a sdk/board/adjudicate queue (anything with a
 -- submit function) that receives validation-rejected moves for the host to
 -- adjudicate instead of an automatic revert (issue #9).
@@ -106,9 +117,14 @@ function M.new(options)
         return nil, "state required"
     end
     local adapter = options.adapter
-    if type(adapter) ~= "table" or type(adapter.interpret) ~= "function"
-        or type(adapter.validate) ~= "function" or type(adapter.apply) ~= "function" then
-        return nil, "adapter must have interpret, validate and apply"
+    if adapter == nil then adapter = {} end
+    if type(adapter) ~= "table" then
+        return nil, "adapter must be a table or nil"
+    end
+    for _, f in ipairs({ "interpret", "validate", "apply" }) do
+        if adapter[f] ~= nil and type(adapter[f]) ~= "function" then
+            return nil, "adapter " .. f .. " must be a function or absent"
+        end
     end
     if type(options.on_revert) ~= "function" then
         return nil, "on_revert must be a function"
@@ -224,16 +240,27 @@ function Reconciler:handle(event)
         data = data,
     }
 
-    local ok1, action, why = pcall(self.adapter.interpret, proposal)
-    if not ok1 then
-        return self:reject(event.guid, entity, "adapter error")
-    end
-    if action == nil or type(action) ~= "table" or not valid_action_type(action.type) then
-        return self:reject(event.guid, entity, as_reason(why, "uninterpretable"))
+    local action
+    if self.adapter.interpret then
+        local ok1, interpreted, why = pcall(self.adapter.interpret, proposal)
+        if not ok1 then
+            return self:reject(event.guid, entity, "adapter error")
+        end
+        if interpreted == nil or type(interpreted) ~= "table" or not valid_action_type(interpreted.type) then
+            return self:reject(event.guid, entity, as_reason(why, "uninterpretable"))
+        end
+        action = interpreted
+    else
+        -- Generic mode: the event kind is the action ("^[%w_]+$", 1..32
+        -- chars, so it is already a valid action type).
+        action = { type = event.kind, entity = entity, guid = event.guid, data = data }
     end
 
     local rev = self.state:revision()
-    local ok2, passed, why2 = pcall(self.adapter.validate, event.player, action, rev)
+    local ok2, passed, why2 = true, true, nil
+    if self.adapter.validate then
+        ok2, passed, why2 = pcall(self.adapter.validate, event.player, action, rev)
+    end
     if not ok2 then
         return self:reject(event.guid, entity, "adapter error")
     end
@@ -261,14 +288,22 @@ function Reconciler:handle(event)
     end
 
     self.seq = self.seq + 1
-    local ok3, why3 = self.state:transact(function(tx)
-        return self.adapter.apply(tx, action)
-    end, {
+    local apply = self.adapter.apply
+    local opts = {
         actor = event.player,
         action = action.type,
         expected_revision = rev,
         idempotency_key = event.player .. ":" .. event.guid .. ":" .. self.seq,
-    })
+    }
+    if not apply then
+        -- Generic mode: record the move as a fact. Only the entity id goes
+        -- into the event (registry ids are not private); data never does.
+        opts.event_type = "human_move"
+        opts.event_fields = { entity = entity }
+    end
+    local ok3, why3 = self.state:transact(function(tx)
+        if apply then return apply(tx, action) end
+    end, opts)
     if ok3 then
         self.counts.accepted = self.counts.accepted + 1
         return "accepted"

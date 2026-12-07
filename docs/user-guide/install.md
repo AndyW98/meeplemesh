@@ -1,7 +1,13 @@
 # Install
 
-MeepleMesh is installed by pasting its Global script and UI into **your own local TTS save**. Only
-the host needs it. New here? [Getting started](getting-started.md) covers the whole path from
+MeepleMesh is installed into **your own local TTS save**, in one of two ways. Only the host needs
+it.
+
+- **A game built for MeepleMesh** (the tic-tac-toe example, or an empty table): paste its Global
+  script and UI, as on this page.
+- **An existing mod with its own scripting** (for example a Workshop game): don't touch its Global
+  script. Add the MeepleMesh controller object instead: see
+  [Add MeepleMesh to an existing mod](add-to-existing-mod.md). New here? [Getting started](getting-started.md) covers the whole path from
 install to a first game.
 
 !!! warning "Not yet checked in TTS"
@@ -15,7 +21,7 @@ From the [latest GitHub Release](https://github.com/AndyW98/meeplemesh/releases/
 
 | File | What it is |
 | --- | --- |
-| `meeplemesh-<version>.zip` | The mod: `global.lua`, `global.xml`, a manifest and `INSTALL.md` |
+| `meeplemesh-<version>.zip` | The mod: `global.lua` and `global.xml` (Global install), `controller.lua` (controller object for an existing mod), a manifest and `INSTALL.md` |
 | `meeplemesh-<version>-INSTALL.md` | The same installation notes as a separate file |
 | `SHA256SUMS.txt` | Checksums for every file in the release |
 | `meeplemesh-connector-<version>-<system>.zip` / `.tar.gz` | Optional: the Connector, only needed for cloud models ([Connect a cloud model](connect-cloud-model.md)) |
@@ -53,7 +59,8 @@ Workshop.
 6. Save the game (Games > Save & Load > Save) so the script is kept.
 
 If your save's Global script already holds other code (for example a game's own scripting), don't
-replace it. MeepleMesh can't be merged with other Global scripts yet.
+replace it: use the controller object instead, see
+[Add MeepleMesh to an existing mod](add-to-existing-mod.md).
 
 ## 5. Check it loaded
 

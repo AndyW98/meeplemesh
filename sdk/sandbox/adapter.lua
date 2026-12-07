@@ -1,0 +1,600 @@
+-- sdk/sandbox/adapter.lua: the generic-mode adapter (issues #14, #15, #16, #64).
+--
+--   local sandbox = require("sdk.sandbox.adapter")
+--   local actions = require("sdk.sandbox.actions")
+--   local adapter = assert(sandbox.new({
+--       api = reader.live_api(),       -- or a fake table api in tests
+--       exec = execute.live_exec(),    -- physical calls (#16); without it apply refuses
+--       guard = guard,                 -- sdk/board/suppress, SHARED with sdk/board/reconcile
+--       active_seat = "Red",           -- optional; or a function() -> seat; set_active_seat() later
+--       private_areas = { ... },       -- optional, see sdk/sandbox/observe.lua (#61)
+--       labels = { [guid] = "..." },   -- optional extra labels (#61)
+--       allowed_buttons = { [guid] = true | { [label or index] = true } } or function(info) -> bool,
+--       on_announce = function(text, info) ... post text to chat ... end,
+--       on_question = function(q) ... show the question to the host / players ... end,
+--       event_log = state:log(),       -- optional sdk/state/eventlog: one entry per AI move
+--       adjudicator = q,               -- optional sdk/board/adjudicate queue for objections
+--   }))
+--   queue_mod.new({ adapter = adapter, ... })
+--   queue:add_seat("Red", { schema = actions.SCHEMA, system_prompt = actions.system_prompt(), ... })
+--
+-- Works with ANY existing TTS table and no game-specific code: observe(seat)
+-- reads the live table (sdk/sandbox/reader), keeps stable handles
+-- (sdk/sandbox/handles) and builds the seat's privacy-filtered view
+-- (sdk/sandbox/observe). It has NO legalActions. Its validate is STRUCTURAL
+-- only (sdk/sandbox/actions.check: schema, handles the seat can see, targets
+-- exist, counts sane, buttons allowed), never a game rule, so a broken
+-- action goes back to the model with feedback instead of to the host;
+-- illegal moves are for the humans at the table to dispute. Do NOT pass this
+-- adapter to sdk/board/reconcile or sdk/board/adjudicate: their adapter
+-- contract is apply(tx, action); use dispute_hooks() for adjudication.
+--
+-- apply(envelope) re-checks the action on a fresh read and carries it out
+-- as physical moves (sdk/sandbox/execute) inside the suppression guard,
+-- records a revert snapshot, appends an event and announces it in plain
+-- words (sdk/sandbox/announce). An `ask` is not a move: apply records the
+-- question and returns false, QUESTION_PENDING, so the agent queue hands the
+-- decision to a human (no new model call) until answer() or skip_question()
+-- and the host's queue:retry(decision_id).
+
+local reader = require("sdk.sandbox.reader")
+local handles_mod = require("sdk.sandbox.handles")
+local observe_mod = require("sdk.sandbox.observe")
+local actions = require("sdk.sandbox.actions")
+local execute = require("sdk.sandbox.execute")
+local announce = require("sdk.sandbox.announce")
+local suppress_mod = require("sdk.board.suppress")
+local tts_api = require("sdk.tts_api")
+
+local M = {}
+
+M.QUESTION_PENDING = "question pending"
+M.NO_EXEC = "no table access configured"
+M.MAX_MOVES = 20        -- recent AI moves kept for objections (memory only)
+M.MAX_ANSWERS = 3       -- answered questions kept per seat (shown in notes)
+M.MAX_ANSWER = 300      -- bytes of one answer
+M.MAX_ALLOWED = 200     -- allowed button entries
+M.MOVE_ENTITY_PREFIX = "ai_move_"
+M.DISPUTE_ACTION = "ai_move"
+
+local function default_clock()
+    local now = tts_api.field(rawget(_G, "Time"), "time")
+    if type(now) == "number" then return now end
+    return os.clock()
+end
+
+local function clean_text(s, max)
+    if type(s) ~= "string" then return nil end
+    s = string.gsub(s, "[%z\1-\31\127]", " ")
+    s = string.gsub(s, "%s+", " ")
+    s = string.gsub(s, "^ ", "")
+    s = string.gsub(s, " $", "")
+    if s == "" then return nil end
+    if #s > max then s = string.sub(s, 1, max) end
+    return s
+end
+
+local function valid_seat(s)
+    return type(s) == "string" and #s >= 1 and #s <= 32
+end
+
+local function valid_guid(s)
+    return type(s) == "string" and #s >= 1 and #s <= 32 and string.find(s, "^%w+$") ~= nil
+end
+
+--- New generic adapter. options: api (reader api, required); everything
+-- else optional, see the header. Returns (adapter) or (nil, reason).
+function M.new(options)
+    options = options or {}
+    local api = options.api
+    if type(api) ~= "table" or type(api.objects) ~= "function" or type(api.hand_colors) ~= "function"
+        or type(api.hand_objects) ~= "function" then
+        return nil, "api needs objects, hand_colors and hand_objects"
+    end
+    local handles = options.handles
+    if handles == nil then
+        local err
+        handles, err = handles_mod.new()
+        if not handles then return nil, err end
+    end
+    local guard = options.guard
+    if guard == nil then
+        guard = assert(suppress_mod.new({ clock = options.clock or default_clock }))
+    elseif type(guard) ~= "table" or type(guard.run) ~= "function" or type(guard.mark) ~= "function" then
+        return nil, "guard must be a sdk/board/suppress guard"
+    end
+    local exec = options.exec
+    if exec ~= nil and type(exec) ~= "table" then return nil, "exec must be a table" end
+    local allow_fn = options.allowed_buttons
+    local allowed = {} -- guid -> true (every button) | { [label or index] = true }
+    if type(allow_fn) == "table" then
+        for guid, v in pairs(allow_fn) do
+            if valid_guid(guid) and (v == true or type(v) == "table") then
+                if v == true then
+                    allowed[guid] = true
+                else
+                    allowed[guid] = {}
+                    for k, on in pairs(v) do if on == true then allowed[guid][k] = true end end
+                end
+            end
+        end
+        allow_fn = nil
+    elseif allow_fn ~= nil and type(allow_fn) ~= "function" then
+        return nil, "allowed_buttons must be a table or a function"
+    end
+
+    local active = options.active_seat
+    local adjudicator = options.adjudicator
+    local adapter = { handles = handles, mode = "generic", guard = guard }
+    local moves, move_seq = {}, 0          -- recent moves, oldest first (memory only)
+    local pending, answered = {}, {}      -- seat -> question; seat -> list of answered
+    local question_seq = 0
+    local last_error = nil
+
+    local function emit_announce(text, info)
+        if type(options.on_announce) == "function" then pcall(options.on_announce, text, info) end
+    end
+
+    local function log_event(kind, fields)
+        local log = options.event_log
+        if type(log) == "table" and type(log.append) == "function" then pcall(log.append, log, kind, fields) end
+    end
+
+    --- Host control: set (or clear with nil) whose turn it is.
+    function adapter.set_active_seat(seat)
+        active = seat
+    end
+
+    local function active_seat()
+        if type(active) == "function" then
+            local ok, s = pcall(active)
+            return ok and s or nil
+        end
+        return active
+    end
+
+    -- Buttons ------------------------------------------------------------
+
+    local function button_allowed(info)
+        local a = allowed[info.guid]
+        if a == true then return true end
+        if type(a) == "table" and (a[info.index] or (info.label ~= nil and a[info.label])) then return true end
+        if allow_fn then
+            local ok, v = pcall(allow_fn, info)
+            return ok and v == true
+        end
+        return false
+    end
+
+    local function allowed_count()
+        local n = 0
+        for _, v in pairs(allowed) do
+            if v == true then n = n + 1 else for _ in pairs(v) do n = n + 1 end end
+        end
+        return n
+    end
+
+    --- Host control: allow the AI seats to press a button. button: its label
+    -- (string), its 0-based index (number), or nil for every button of the
+    -- object. Returns true or (nil, reason).
+    function adapter.allow_button(guid, button)
+        if not valid_guid(guid) then return nil, "bad guid" end
+        if button ~= nil and type(button) ~= "string" and not (type(button) == "number" and button % 1 == 0
+            and button >= 0) then
+            return nil, "button must be a label, a 0-based index or nil"
+        end
+        if allowed_count() >= M.MAX_ALLOWED then return nil, "too many allowed buttons" end
+        if button == nil then
+            allowed[guid] = true
+        elseif allowed[guid] ~= true then
+            allowed[guid] = allowed[guid] or {}
+            allowed[guid][button] = true
+        end
+        return true
+    end
+
+    --- Host control: withdraw a permission (button nil: every button of it).
+    function adapter.disallow_button(guid, button)
+        if button == nil or allowed[guid] == true then
+            allowed[guid] = nil
+        elseif type(allowed[guid]) == "table" then
+            allowed[guid][button] = nil
+            if next(allowed[guid]) == nil then allowed[guid] = nil end
+        end
+        return true
+    end
+
+    --- NEW sorted list of { guid, button } (button nil = every button).
+    function adapter.allowed_buttons()
+        local out = {}
+        for guid, v in pairs(allowed) do
+            if v == true then
+                out[#out + 1] = { guid = guid }
+            else
+                for b in pairs(v) do out[#out + 1] = { guid = guid, button = b } end
+            end
+        end
+        table.sort(out, function(a, b)
+            if a.guid ~= b.guid then return a.guid < b.guid end
+            return tostring(a.button) < tostring(b.button)
+        end)
+        return out
+    end
+
+    -- Observation --------------------------------------------------------------
+
+    local function read()
+        local records = reader.read(api)
+        handles:sync(records, function(r) return observe_mod.is_public(r, options.private_areas) end)
+        return records
+    end
+
+    local function zones()
+        if not exec or type(exec.zones) ~= "function" then return {} end
+        local ok, z = pcall(exec.zones)
+        return ok and type(z) == "table" and z or {}
+    end
+
+    local function context(records)
+        return actions.context({ records = records, handles = handles, zones = zones(),
+            private_areas = options.private_areas, button_allowed = button_allowed })
+    end
+
+    --- The seat's view (plain data). Reads the live table each call. Notes
+    -- carry this seat's own questions and the answers it got.
+    function adapter.observe(seat)
+        local records = reader.read(api)
+        local view, err = observe_mod.build(records, handles, {
+            seat = seat,
+            active_seat = active_seat(),
+            private_areas = options.private_areas,
+            labels = options.labels,
+        })
+        if not view then error(err, 0) end
+        for _, a in ipairs(answered[seat] or {}) do
+            if a.answer then
+                view.notes[#view.notes + 1] = "You asked: " .. a.question .. " Answer (" .. a.from .. "): "
+                    .. a.answer
+            else
+                view.notes[#view.notes + 1] = "You asked: " .. a.question
+                    .. " The host skipped the question; decide without an answer."
+            end
+        end
+        local q = pending[seat]
+        if q then
+            view.notes[#view.notes + 1] = "You asked: " .. q.question .. " (still waiting for an answer)"
+        end
+        return view
+    end
+
+    -- Actions ----------------------------------------------------------------
+
+    --- STRUCTURAL check for the agent queue (no game rules): the action
+    -- schema and sdk/sandbox/actions.check on a fresh read. Returns true or
+    -- (false, feedback for this seat's own prompt).
+    function adapter.validate(seat, envelope, _revision)
+        if type(envelope) ~= "table" then return false, "no action" end
+        local plan, why = actions.check(seat, envelope.params, context(read()))
+        if not plan then return false, why end
+        return true
+    end
+
+    local function words_for(plan)
+        local private_areas = options.private_areas
+        local w = { seat = plan.seat, objects = {} }
+        for _, r in ipairs(plan.objects or {}) do
+            w.objects[#w.objects + 1] = announce.label(r, handles, private_areas, plan.seat)
+        end
+        local t = plan.target
+        if t and t.kind == "object" then w.target = announce.label(t.record, handles, private_areas, plan.seat) end
+        if plan.source then w.source = announce.label(plan.source, handles, private_areas, plan.seat) end
+        if plan.button then w.button = plan.button.label or ("#" .. plan.button.index) end
+        return w
+    end
+
+    local function remember_move(move)
+        moves[#moves + 1] = move
+        while #moves > M.MAX_MOVES do table.remove(moves, 1) end
+    end
+
+    local function ask(plan, envelope, records)
+        local private = announce.private_strings(records, options.private_areas)
+        local text = announce.filter(plan.question, private) or announce.WITHHELD
+        question_seq = question_seq + 1
+        local q = { id = "q" .. question_seq, seat = plan.seat, question = text, to = plan.to,
+            decision_id = type(envelope.id) == "string" and envelope.id or nil }
+        pending[plan.seat] = q
+        local words = words_for(plan)
+        words.question = text
+        local line = announce.move(plan, words)
+        log_event("ai_question", { actor = plan.seat, question = q.id })
+        emit_announce(line, { seat = plan.seat, verb = "ask", question_id = q.id,
+            audience = plan.to == "players" and "all" or "host" })
+        if type(options.on_question) == "function" then
+            pcall(options.on_question, { id = q.id, seat = q.seat, question = q.question, to = q.to,
+                decision_id = q.decision_id })
+        end
+        return false, M.QUESTION_PENDING
+    end
+
+    --- Carry out a queue envelope { id, actor, kind, expected_revision,
+    -- idempotency_key, params } as physical moves. Returns true, or
+    -- false plus a reason (nothing is left half-done on false).
+    function adapter.apply(envelope)
+        if type(envelope) ~= "table" then return false, "no action" end
+        local seat = envelope.actor
+        local records = read()
+        local plan, why = actions.check(seat, envelope.params, context(records))
+        if not plan then
+            last_error = why
+            return false, why
+        end
+        if plan.verb == "ask" then return ask(plan, envelope, records) end
+        local needs_table = plan.verb ~= "pass" and plan.verb ~= "end_turn"
+        if needs_table and not exec then
+            last_error = M.NO_EXEC
+            return false, M.NO_EXEC
+        end
+        local words = words_for(plan) -- before the move: public facts as they were
+        local entries, info = execute.perform(plan, { exec = exec, guard = guard, seat = seat })
+        if not entries then
+            last_error = info
+            return false, info
+        end
+        words.count = info.count
+        move_seq = move_seq + 1
+        local move = { id = "m" .. move_seq, seat = seat, verb = plan.verb, entries = entries,
+            text = announce.move(plan, words), state = "done" }
+        remember_move(move)
+        last_error = nil
+        log_event("ai_move", { actor = seat, action = plan.verb, move = move.id, objects = #entries })
+        emit_announce(move.text, { move_id = move.id, seat = seat, verb = plan.verb, audience = "all" })
+        return true
+    end
+
+    --- The reason the last apply failed (seat-private feedback), or nil.
+    function adapter.last_error()
+        return last_error
+    end
+
+    -- Objections (#9) ------------------------------------------------------------
+
+    local function find_move(id)
+        for _, m in ipairs(moves) do
+            if m.id == id then return m end
+        end
+        return nil
+    end
+
+    --- NEW list of recent AI moves, oldest first: { id, seat, verb, text,
+    -- state = "done" | "disputed" | "accepted" | "reverted" }. Public text only.
+    function adapter.recent_moves()
+        local out = {}
+        for _, m in ipairs(moves) do
+            out[#out + 1] = { id = m.id, seat = m.seat, verb = m.verb, text = m.text, state = m.state }
+        end
+        return out
+    end
+
+    function adapter.set_adjudicator(q)
+        adjudicator = q
+    end
+
+    --- Revert an AI move from its snapshot (best effort). Returns the report
+    -- { restored, failed, total } or (nil, reason).
+    function adapter.revert_move(id, reason)
+        local m = find_move(id)
+        if not m then return nil, "unknown move" end
+        if m.state == "reverted" then return nil, "already reverted" end
+        local report = execute.revert(m.entries, { exec = exec, guard = guard })
+        m.state = "reverted"
+        log_event("ai_move_reverted", { actor = "host", move = m.id, restored = report.restored,
+            failed = report.failed })
+        local line = "The host reverted " .. m.seat .. "'s move (" .. m.text .. ")"
+        if report.failed > 0 or m.verb == "press" then
+            line = line .. "; not everything could be put back, please fix the rest by hand."
+        else
+            line = line .. "."
+        end
+        emit_announce(line, { move_id = m.id, seat = m.seat, verb = "revert", audience = "all",
+            reason = type(reason) == "string" and reason or nil })
+        return report
+    end
+
+    --- Any player objects to AI move `id`: it goes to the host's disputed
+    -- moves (sdk/board/adjudicate) as kind "objection". Returns the
+    -- adjudication id, or (nil, reason). Objecting twice returns the same id.
+    function adapter.object(id, player)
+        if not valid_seat(player) then return nil, "bad player" end
+        local m = find_move(id)
+        if not m then return nil, "unknown move" end
+        if m.state == "disputed" then return m.dispute end
+        if m.state ~= "done" then return nil, "move already " .. m.state end
+        if type(adjudicator) ~= "table" or type(adjudicator.submit) ~= "function" then
+            return nil, "no disputes queue"
+        end
+        local first = m.entries[1]
+        local guid = first and (first.guid or first.pressed or first.created_from) or m.id
+        local dispute, why = adjudicator:submit({
+            guid = guid,
+            entity = M.MOVE_ENTITY_PREFIX .. m.id,
+            seat = m.seat,
+            kind = "objection",
+            reason = player .. " objects: " .. m.text,
+            action = { type = M.DISPUTE_ACTION, move = m.id },
+        })
+        if not dispute then return nil, why end
+        m.state, m.dispute = "disputed", dispute
+        log_event("ai_move_objection", { actor = player, move = m.id })
+        emit_announce(player .. " objected to " .. m.seat .. "'s move; the host will decide.",
+            { move_id = m.id, seat = m.seat, verb = "objection", audience = "all" })
+        return dispute
+    end
+
+    --- The move id for an adjudication entity ("ai_move_m3" -> "m3"), or nil.
+    function adapter.move_of_entity(entity)
+        if type(entity) ~= "string" then return nil end
+        return string.match(entity, "^" .. M.MOVE_ENTITY_PREFIX .. "(m%d+)$")
+    end
+
+    --- Hooks for the host's sdk/board/adjudicate queue: `adapter` (its
+    -- apply(tx, action): Accept keeps the AI move) and `on_revert(guid,
+    -- entity, reason)` (Revert restores it). For a queue that also holds
+    -- human disputes, call these for entities move_of_entity() recognises.
+    function adapter.dispute_hooks()
+        return {
+            adapter = {
+                apply = function(_tx, action)
+                    local m = type(action) == "table" and find_move(action.move)
+                    if not m then error("unknown move", 0) end
+                    m.state = "accepted"
+                    emit_announce("The host accepted " .. m.seat .. "'s move.",
+                        { move_id = m.id, seat = m.seat, verb = "accept", audience = "all" })
+                end,
+            },
+            on_revert = function(_guid, entity, reason)
+                local id = adapter.move_of_entity(entity)
+                if id then adapter.revert_move(id, reason) end
+            end,
+        }
+    end
+
+    -- Questions --------------------------------------------------------------------
+
+    local function copy_question(q)
+        return { id = q.id, seat = q.seat, question = q.question, to = q.to, decision_id = q.decision_id }
+    end
+
+    --- The seat's open question { id, seat, question, to, decision_id }, or nil.
+    function adapter.pending_question(seat)
+        local q = pending[seat]
+        return q and copy_question(q) or nil
+    end
+
+    --- NEW list of every open question, sorted by seat.
+    function adapter.pending_questions()
+        local out = {}
+        for _, q in pairs(pending) do out[#out + 1] = copy_question(q) end
+        table.sort(out, function(a, b) return a.seat < b.seat end)
+        return out
+    end
+
+    local function close(seat, answer, from)
+        local q = pending[seat]
+        if not q then return nil, "no open question" end
+        pending[seat] = nil
+        local list = answered[seat] or {}
+        list[#list + 1] = { question = q.question, answer = answer, from = from }
+        while #list > M.MAX_ANSWERS do table.remove(list, 1) end
+        answered[seat] = list
+        return true, q.decision_id
+    end
+
+    --- The host or a player answers `seat`'s open question. The answer goes
+    -- into that seat's next observation (notes). Returns (true, decision_id)
+    -- - the caller then calls queue:retry(decision_id) - or (nil, reason).
+    function adapter.answer(seat, text, from)
+        local a = clean_text(text, M.MAX_ANSWER)
+        if not a then return nil, "empty answer" end
+        local who = valid_seat(from) and from or "host"
+        local ok, d = close(seat, a, who)
+        if ok then log_event("ai_question_answered", { actor = who, seat = seat }) end
+        return ok, d
+    end
+
+    --- The host skips `seat`'s open question. Returns (true, decision_id) or
+    -- (nil, reason); the caller then calls queue:retry(decision_id).
+    function adapter.skip_question(seat)
+        return close(seat, nil, "host")
+    end
+
+    -- Lifecycle ------------------------------------------------------------------
+
+    --- A state change replaced an object (onObjectStateChange, audit OBJ-7).
+    function adapter.on_state_change(old_guid, new_guid)
+        if allowed[old_guid] ~= nil and valid_guid(new_guid) then
+            allowed[new_guid], allowed[old_guid] = allowed[old_guid], nil
+        end
+        return handles:rebind(old_guid, new_guid)
+    end
+
+    --- Host data for onSave: handles, open and answered questions (the
+    -- filtered question text and the humans' answers), allowed buttons
+    -- (GUIDs and button labels/indexes) and counters. No names of private
+    -- objects, no moves (objections are memory-only, like sdk/board/adjudicate).
+    function adapter.serialize()
+        local qs, ans = {}, {}
+        for _, q in pairs(pending) do qs[#qs + 1] = copy_question(q) end
+        table.sort(qs, function(a, b) return a.seat < b.seat end)
+        local seats = {}
+        for seat in pairs(answered) do seats[#seats + 1] = seat end
+        table.sort(seats)
+        for _, seat in ipairs(seats) do
+            for _, a in ipairs(answered[seat]) do
+                ans[#ans + 1] = { seat = seat, question = a.question, answer = a.answer, from = a.from }
+            end
+        end
+        return { version = 2, handles = handles:serialize(), questions = qs, answered = ans,
+            allowed_buttons = adapter.allowed_buttons(), question_seq = question_seq, move_seq = move_seq }
+    end
+
+    local function restore_extras(data)
+        local qs, ans, allow = {}, {}, {}
+        for _, q in ipairs(type(data.questions) == "table" and data.questions or {}) do
+            if type(q) ~= "table" or not valid_seat(q.seat) or type(q.id) ~= "string"
+                or type(q.question) ~= "string" or (q.to ~= "host" and q.to ~= "players")
+                or (q.decision_id ~= nil and type(q.decision_id) ~= "string") then
+                return nil, "invalid question"
+            end
+            qs[q.seat] = { id = q.id, seat = q.seat, question = clean_text(q.question, actions.MAX_QUESTION * 2)
+                or announce.WITHHELD, to = q.to, decision_id = q.decision_id }
+        end
+        for _, a in ipairs(type(data.answered) == "table" and data.answered or {}) do
+            if type(a) ~= "table" or not valid_seat(a.seat) or type(a.question) ~= "string"
+                or (a.answer ~= nil and type(a.answer) ~= "string") or not valid_seat(a.from) then
+                return nil, "invalid answer"
+            end
+            local list = ans[a.seat] or {}
+            list[#list + 1] = { question = a.question, answer = a.answer and clean_text(a.answer, M.MAX_ANSWER),
+                from = a.from }
+            while #list > M.MAX_ANSWERS do table.remove(list, 1) end
+            ans[a.seat] = list
+        end
+        for _, b in ipairs(type(data.allowed_buttons) == "table" and data.allowed_buttons or {}) do
+            if type(b) ~= "table" or not valid_guid(b.guid) then return nil, "invalid allowed button" end
+            allow[#allow + 1] = b
+        end
+        return qs, ans, allow
+    end
+
+    --- Restore from serialize() output (version 1: handles only, from #14;
+    -- version 2: #16). Strict: anything malformed rejects the whole data and
+    -- nothing changes. Returns true or (nil, reason).
+    function adapter.restore(data)
+        if type(data) ~= "table" or (data.version ~= 1 and data.version ~= 2) then
+            return nil, "invalid sandbox data"
+        end
+        local h, err = handles_mod.restore(data.handles)
+        if not h then return nil, err end
+        local qs, ans, allow = {}, {}, {}
+        if data.version == 2 then
+            qs, ans, allow = restore_extras(data)
+            if not qs then return nil, ans end
+        end
+        handles = h
+        adapter.handles = h
+        pending, answered = qs, ans
+        allowed = {}
+        for _, b in ipairs(allow) do adapter.allow_button(b.guid, b.button) end
+        if data.version == 2 then
+            if type(data.question_seq) == "number" and data.question_seq >= 0 then question_seq = data.question_seq end
+            if type(data.move_seq) == "number" and data.move_seq >= 0 then move_seq = data.move_seq end
+        end
+        moves = {}
+        return true
+    end
+
+    return adapter
+end
+
+return M

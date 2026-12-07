@@ -16,17 +16,26 @@ import (
 // Fixed messages for the page's notice line (the query parameter selects one; text from
 // the request is never reflected into the page).
 var notices = map[string]string{
-	"saved":          "Saved.",
-	"key_saved":      "Saved. Your key is stored on this computer; it is never shown again or sent to Tabletop Simulator.",
-	"forgot":         "The key was deleted from this computer.",
+	"saved":     "Saved.",
+	"key_saved": "Saved. Your key is stored on this computer; it is never shown again or sent to Tabletop Simulator.",
+	"forgot":    "The key was deleted from this computer.",
+	"key_cleared": "Saved. The service's address changed, so its saved key was deleted: " +
+		"paste the key for the new address. (A key is only ever sent to the address it was saved for.)",
 	"bad_token":      "This page is out of date (the Connector was restarted). Reload the page and try again.",
 	"autostart_fail": "Settings saved, but \"start with my computer\" could not be changed on this system.",
 	"rules_saved":    "Rulebook saved. TTS can now look up rules from it.",
 	"rules_forgot":   "Rulebook removed.",
-	"e_rules_size":   "That file is too large (the limit is 2 MiB of text).",
-	"e_rules_text":   "That file is not plain text. Save the rules as a .txt or .md file first (PDFs need converting).",
+	"e_rules_size":   "That file is too large (the limit is 2 MiB for a text file, 16 MiB for a PDF).",
+	"e_rules_text":   "That file is neither plain text nor a PDF. Save the rules as a .txt, .md or .pdf file first.",
 	"e_rules_empty":  "That file has no text.",
 	"e_rules_store":  "The rulebook could not be saved on this computer.",
+	"e_pdf_pages":    "That PDF has too many pages (the limit is 300). Split it, or save the rules you need as text.",
+	"e_pdf_text":     "That PDF holds more than 2 MiB of text. Split it, or save the rules you need as text.",
+	"e_pdf_locked":   "That PDF is encrypted or password-protected, so the Connector does not read it.",
+	"e_pdf_broken":   "That PDF could not be read. Try saving or printing it again as a new PDF, or save the rules as text.",
+	"e_pdf_no_text":  "No text was found in that PDF. Scanned rulebooks are pictures of pages; the Connector cannot read them (no OCR).",
+	"e_pdf_slow":     "That PDF took too long to read. Try a smaller PDF, or save the rules as text.",
+	"e_pdf_busy":     "The Connector is still busy with an earlier PDF. Restart the Connector and try again.",
 }
 
 var pageTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
@@ -100,14 +109,15 @@ The Connector counts requests and the tokens the provider reports; it cannot see
 
 <h2>Rulebook</h2>
 <div class="box">
-<p class="hint">Add a text copy of your game's rules (a .txt or .md file, up to 2 MiB) so Tabletop Simulator
-can look up rules while you play. The rulebook stays on this computer and is never sent to MeepleMesh's
+<p class="hint">Add your game's rules (a .txt or .md file up to 2 MiB, or a PDF with text up to 16 MiB and
+300 pages) so Tabletop Simulator can look up rules while you play. A PDF's text is extracted on this computer;
+scanned PDFs (pictures of pages) cannot be read. The rulebook stays on this computer and is never sent to MeepleMesh's
 developers; Tabletop Simulator only receives the few short sections it asks for.</p>
 {{if .RulebookLoaded}}<p>Loaded: {{.RulebookName}} &mdash; {{.RulebookSections}} sections.</p>{{else}}<p>No rulebook loaded.</p>{{end}}
 <form method="post" action="/settings/rules" enctype="multipart/form-data">
 <input type="hidden" name="token" value="{{$.Token}}">
 <label for="rulebook_file">Rulebook file</label>
-<input type="file" id="rulebook_file" name="rulebook" accept=".txt,.md,text/plain,text/markdown">
+<input type="file" id="rulebook_file" name="rulebook" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf">
 <button type="submit">Upload rulebook</button>
 </form>
 {{if .RulebookLoaded}}<form method="post" action="/settings/rules/forget">
@@ -232,12 +242,19 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ps := set.Providers[id]
+	// A saved key is bound to the address it was saved for (audit SA-1). Anything on
+	// this computer can read this page and its token (the token only stops other web
+	// pages), so without this a local program, or a script in any TTS mod, could point
+	// "custom" at its own server and receive the saved key with the next request.
+	addressChanged := false
 	if id == "custom" {
 		u, err := ValidateUpstreamURL(r.PostFormValue("custom_base_url"))
 		if err != nil {
 			redirect(w, r, "e_url")
 			return
 		}
+		// From "" too: a key left over from lost settings must not follow a new address.
+		addressChanged = u != ps.BaseURL
 		ps.BaseURL = u
 	}
 	model, err := ValidateModel(r.PostFormValue("default_model"))
@@ -260,12 +277,30 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 	wantAutostart := r.PostFormValue("start_with_computer") == "1"
 
 	notice := "saved"
-	if raw := r.PostFormValue("api_key"); strings.TrimSpace(raw) != "" {
-		key, err := ValidateKey(raw)
-		if err != nil {
+	raw := r.PostFormValue("api_key")
+	newKey := strings.TrimSpace(raw) != ""
+	if newKey {
+		if _, err := ValidateKey(raw); err != nil {
 			redirect(w, r, "e_key")
 			return
 		}
+	}
+	if addressChanged && !newKey && s.hasKey(id) {
+		// Delete before the new address is saved: if deleting fails, nothing changes.
+		if err := s.keys.Delete(id); err != nil {
+			s.log.Printf("settings: key store delete failed for %s", id)
+			redirect(w, r, "e_store")
+			return
+		}
+		s.mu.Lock()
+		delete(s.checks, id)
+		delete(s.lastProb, id)
+		s.mu.Unlock()
+		notice = "key_cleared"
+		s.log.Printf("settings: address changed, key deleted for %s", id)
+	}
+	if newKey {
+		key, _ := ValidateKey(raw)
 		s.red.Add(key)
 		if err := s.keys.Set(id, key); err != nil {
 			s.log.Printf("settings: key store write failed for %s", id)
@@ -326,9 +361,11 @@ func (s *Server) handleForget(w http.ResponseWriter, r *http.Request) {
 // handleRulesUpload stores a rulebook file the host picked. The body is bounded, the
 // form is parsed before the CSRF check (the token rides inside the multipart form), and
 // nothing user-supplied is ever logged or reflected: failures use fixed notice codes.
+// A PDF (sniffed from its first bytes) is turned into text first; only that text is kept.
+// The whole upload fits the in-memory form limit, so it is never spooled to a temp file.
 func (s *Server) handleRulesUpload(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, MaxRulebookBytes+(64<<10))
-	if err := r.ParseMultipartForm(1 << 20); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, MaxPDFBytes+(64<<10))
+	if err := r.ParseMultipartForm(MaxPDFBytes + (64 << 10)); err != nil {
 		redirect(w, r, "e_rules_size")
 		return
 	}
@@ -348,11 +385,21 @@ func (s *Server) handleRulesUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = file.Close() }()
 	// One byte over the limit is enough to tell "too large" from "just fits"; the
-	// parse below rejects it. A stream error can only come from this read.
-	data, err := io.ReadAll(io.LimitReader(file, MaxRulebookBytes+1))
+	// checks below reject it. A stream error can only come from this read.
+	data, err := io.ReadAll(io.LimitReader(file, MaxPDFBytes+1))
 	if err != nil {
 		redirect(w, r, "e_rules_size")
 		return
+	}
+	fromPDF := IsPDF(data)
+	if fromPDF {
+		text, err := ExtractPDFText(data)
+		if code := pdfNotice(err); code != "" {
+			s.log.Printf("rulebook upload refused: PDF %s", code)
+			redirect(w, r, code)
+			return
+		}
+		data = text // only the extracted text is parsed and saved
 	}
 	rb, err := ParseRulebook(header.Filename, data)
 	switch {
@@ -377,8 +424,36 @@ func (s *Server) handleRulesUpload(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.rules = rb
 	s.mu.Unlock()
-	s.log.Printf("rulebook saved: %d sections, %d bytes", len(rb.Sections), rb.Bytes)
+	source := ""
+	if fromPDF {
+		source = " (from a PDF)"
+	}
+	s.log.Printf("rulebook saved: %d sections, %d bytes%s", len(rb.Sections), rb.Bytes, source)
 	redirect(w, r, "rules_saved")
+}
+
+// pdfNotice maps an ExtractPDFText error to its fixed notice code ("" for no error).
+func pdfNotice(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, ErrPDFTooLarge):
+		return "e_rules_size"
+	case errors.Is(err, ErrPDFTooManyPages):
+		return "e_pdf_pages"
+	case errors.Is(err, ErrPDFTextTooLarge):
+		return "e_pdf_text"
+	case errors.Is(err, ErrPDFEncrypted):
+		return "e_pdf_locked"
+	case errors.Is(err, ErrPDFNoText):
+		return "e_pdf_no_text"
+	case errors.Is(err, ErrPDFTimeout):
+		return "e_pdf_slow"
+	case errors.Is(err, ErrPDFBusy):
+		return "e_pdf_busy"
+	default:
+		return "e_pdf_broken"
+	}
 }
 
 func (s *Server) handleRulesForget(w http.ResponseWriter, r *http.Request) {

@@ -9,7 +9,7 @@ LUACHECK ?= luacheck
 LUACOV  ?= luacov
 PYTHON  ?= python3
 GO      ?= go
-# Use the installed Go (1.24+); never download another toolchain implicitly.
+# Use the installed Go (1.24.1+); never download another toolchain implicitly.
 GOTOOLCHAIN ?= local
 export GOTOOLCHAIN
 
@@ -45,7 +45,7 @@ test-tools: ## Python tooling tests -> build/reports/tests/tools-junit.xml
 	$(PYTHON) tests/tools/run.py --junit $(TEST_REPORTS)/tools-junit.xml
 
 test-connector: ## Connector (Go): gofmt, vet for every OS, unit tests (mock upstreams), packaging tests
-	@command -v $(GO) >/dev/null 2>&1 || { echo "Go 1.24+ is needed for the Connector: see docs/developer/connector.md" >&2; exit 1; }
+	@command -v $(GO) >/dev/null 2>&1 || { echo "Go 1.24.1+ is needed for the Connector: see docs/developer/connector.md" >&2; exit 1; }
 	@unformatted="$$(cd connector && gofmt -l .)"; if [ -n "$$unformatted" ]; then echo "gofmt needed: $$unformatted" >&2; exit 1; fi
 	cd connector && $(GO) vet ./... && GOOS=windows $(GO) vet ./... && GOOS=darwin $(GO) vet ./...
 	@mkdir -p $(TEST_REPORTS)
@@ -53,8 +53,9 @@ test-connector: ## Connector (Go): gofmt, vet for every OS, unit tests (mock ups
 	  sed 's/^/go test (Connector, mock upstreams): /' ../$(TEST_REPORTS)/connector-go-test.txt; exit $$status
 	$(PYTHON) -m unittest connector/scripts/test_notices.py connector/scripts/test_package.py
 
-harness: ## Headless tic-tac-toe AI vs AI games (mocked TTS, scripted seeded model), run twice for determinism
+harness: ## Headless tic-tac-toe games and generic-mode rounds on the fake table (mocked TTS, scripted seeded model), each run twice for determinism
 	$(LUA) tests/harness/run_tictactoe.lua --seed 1 --games 10 --mistakes 15 --save-load-at 4
+	$(LUA) tests/harness/run_generic.lua --seed 1 --rounds 6 --mistakes 15 --object-every 3 --save-load-at 4
 
 live-harness: ## OWNER ONLY, not in check: games vs a real endpoint (ENDPOINT= MODEL= TYPE=local|connector|cloud [KEY_ENV=NAME GAMES=N])
 	$(LUA) tests/harness/run_live_tictactoe.lua --endpoint "$(ENDPOINT)" --model "$(MODEL)" --endpoint-type "$(TYPE)" \

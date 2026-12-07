@@ -12,7 +12,7 @@ serves that settings page in the user's browser.
 
 ## Develop
 
-Needs Go 1.24+ (no other tools; dependencies are in `go.mod`/`go.sum`).
+Needs Go 1.24.1+ (no other tools; dependencies are in `go.mod`/`go.sum`).
 
 ```sh
 make test-connector          # gofmt, go vet (linux/windows/darwin), go test, packaging tests

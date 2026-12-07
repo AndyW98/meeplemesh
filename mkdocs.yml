@@ -47,6 +47,7 @@ nav:
   - User guide:
       - Getting started: user-guide/getting-started.md
       - Install: user-guide/install.md
+      - Add MeepleMesh to an existing mod: user-guide/add-to-existing-mod.md
       - Host setup: user-guide/host-setup.md
       - Connect a cloud model: user-guide/connect-cloud-model.md
       - Add a rulebook: user-guide/add-a-rulebook.md
@@ -54,15 +55,18 @@ nav:
       - Updating: user-guide/updating.md
       - Troubleshooting: user-guide/troubleshooting.md
   - Developer guide:
+      - Product intent: PRODUCT_INTENT.md
       - Architecture: ARCHITECTURE.md
       - Building: developer/building.md
       - Testing: TESTING.md
       - TTS API audit: developer/tts-api-audit.md
       - Providers: developer/providers.md
       - Agent queue: developer/agents.md
+      - Generic sandbox: developer/sandbox.md
       - Building an adapter: developer/adapters.md
       - Update checks: developer/update-checks.md
       - Connector: developer/connector.md
+      - Security audit (API keys): developer/security-audit.md
       - Releasing: developer/releasing.md
       - CI and Pages: developer/ci-and-pages.md
   - Product:
@@ -70,6 +74,8 @@ nav:
       - "Iteration 1 acceptance criteria": iterations/iteration-1-acceptance-criteria.md
       - "Iteration 1 checkpoint": iterations/iteration-1-checkpoint.md
       - "Iteration 2 checkpoint": iterations/iteration-2-checkpoint.md
+      - "Iteration 4 checkpoint": iterations/iteration-4-checkpoint.md
   - Testing:
       - "Iteration 3 in-game test plan": testing/iteration-3-in-game.md
+      - "Root baseline test plan": testing/root-baseline.md
   - Test & coverage reports: reports/index.md

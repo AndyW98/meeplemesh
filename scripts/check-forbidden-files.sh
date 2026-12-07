@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fail if the git index holds files that must never be committed:
-# TTS saves, keys/credentials, Python caches, build outputs or rulebooks.
+# TTS saves, keys/credentials (including the Connector's fallback
+# keys.json), Python caches, build outputs or rulebooks.
 #
 #   scripts/check-forbidden-files.sh [repo-dir]
 #
@@ -20,7 +21,7 @@ fail() {
 files="$(git ls-files --cached)"
 
 # 1. Forbidden paths and file types.
-path_re='(^|/)__pycache__/|(^|/)\.env($|\.)|^(build|dist)/|(^|/)luacov\.|\.py[cod]$|\.(tts|bson|pdf|pem|key|p12|pfx)$|(^|/)TS_Save_[^/]*$|(^|/)id_(rsa|ed25519|ecdsa)[^/]*$'
+path_re='(^|/)__pycache__/|(^|/)\.env($|\.)|(^|/)keys\.json(\.tmp)?$|^(build|dist)/|(^|/)luacov\.|\.py[cod]$|\.(tts|bson|pdf|pem|key|p12|pfx)$|(^|/)TS_Save_[^/]*$|(^|/)id_(rsa|ed25519|ecdsa)[^/]*$'
 while IFS= read -r path; do
     [[ -z "$path" ]] && continue
     [[ "$path" == ".env.example" || "$path" == */.env.example ]] && continue
@@ -36,8 +37,11 @@ while IFS= read -r path; do
 done < <(printf '%s\n' "$files" | grep -E '\.json$' || true)
 
 # 3. Content that looks like a secret. Patterns are deliberately specific to
-#    avoid false positives; add more as providers are supported.
-secret_re='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|sk-(ant-|or-v1-|proj-)?[A-Za-z0-9_-]{32,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[abpr]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}'
+#    avoid false positives; add more as providers are supported. A long
+#    bearer token (32+ characters) counts too, so a pasted Authorization
+#    header is caught whatever the provider (audit #65, SA-9). Tests build
+#    dummy keys at run time (e.g. "sk-" .. "proj-" .. ...) so they never match.
+secret_re='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|[Bb]earer [A-Za-z0-9._~+/=-]{32,}|hf_[A-Za-z0-9]{34,}|sk-(ant-|or-v1-|proj-)?[A-Za-z0-9_-]{32,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|xox[abpr]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}'
 if [[ -n "$files" ]]; then
     while IFS= read -r path; do
         [[ -z "$path" ]] && continue

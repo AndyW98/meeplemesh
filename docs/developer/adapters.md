@@ -1,15 +1,94 @@
 # Building an adapter, using tic-tac-toe as the example
 
+!!! important "Adapters are optional"
+    MeepleMesh plays existing TTS games **without** an adapter: the generic sandbox (`sdk/sandbox`,
+    iteration 4) observes the table, the model reads the rules you provide, and players dispute
+    illegal moves. See [product intent](../PRODUCT_INTENT.md) and
+    [architecture](../ARCHITECTURE.md#seat-interface-generic-mode). An adapter is an **optional
+    enhancement** for a game where you want rule checks, scoring or automation, such as the
+    tic-tac-toe reference below. Its `legalActions`, `validate` and `victory` functions are
+    optional capabilities, not requirements for playing a game.
+
 An **adapter** teaches MeepleMesh one game: its rules, what each seat may
 see, which actions are legal and how the game's pieces sit on the TTS table.
+It is an optional enhancement; see "What an adapter must and may do" below.
 The SDK (`sdk/`) stays game-independent; everything about a game lives in
 `adapters/<game>/`. Issue #10 added the reference adapter,
 [`adapters/tictactoe/`](https://github.com/AndyW98/meeplemesh/tree/main/adapters/tictactoe),
-which this page walks through.
+which this page walks through as an example of a **full** adapter.
 
 **Labels:** **mocked** = run against stubs (busted, the headless harness);
 **not yet run** = needs a real TTS session (owner checklist, #11). Nothing on
 this page has run in TTS yet.
+
+## What an adapter must and may do
+
+The decision queue ([Agent queue](agents.md#adapter-contract-used-here)) is
+the only consumer of the adapter-shaped interface, and it needs two functions:
+
+| Function | Status | Without it |
+| --- | --- | --- |
+| `observe(seat)` | **required** | nothing can be asked of the model |
+| `apply(action)` | **required** | nothing can be carried out |
+| `legalActions(seat)` | optional | the prompt says actions are not pre-checked and lists none |
+| `validate(seat, action, revision)` | optional | the queue checks only the seat's action schema, the revision and the idempotency key; illegal moves are applied and the humans dispute them |
+
+`queue_mod.new` raises when `observe` or `apply` is missing. Everything else
+in the [contract](#the-contract) below (`pendingDecisions`, `rules`,
+`victory`, `serialize`/`restore`, `reconcileBoard`, `board_adapter`) is used by
+`mod/global.lua` and the host panel for tic-tac-toe, not by the queue.
+
+### The default: the generic sandbox adapter
+
+With no adapter written for a game, the default is `sdk/sandbox/adapter.lua`:
+`observe(seat)` reads the existing table and `apply(envelope)` is, today, a
+stub (issue #16 builds the generic physical actions). It has no
+`legalActions` and no `validate`. It is described in [Generic sandbox](sandbox.md).
+It is not yet wired into `mod/global.lua`, so in a TTS save only the
+tic-tac-toe adapter runs today.
+
+### A minimal adapter
+
+Two functions are enough to put a seat in front of a model:
+
+```lua
+local adapter = {
+    -- What this seat may see, as plain data. Never another seat's secrets.
+    observe = function(seat)
+        return { board = describe_my_table(), you = seat }
+    end,
+    -- Carry out the action; false (or raising) hands the decision to a human.
+    apply = function(envelope)
+        return do_it(envelope.actor, envelope.params)
+    end,
+}
+local q = queue_mod.new({ adapter = adapter, revision = rev })
+q:add_seat("Red", { provider = provider, schema = action_schema })
+```
+
+(`describe_my_table` and `do_it` stand for your own code.) The seat's
+`schema` is still required: it is what the provider sends to the model and
+what the queue re-checks when there is no `validate`.
+
+### Optional features, each independent
+
+* `legalActions` and `validate`: rule checks for a game where you want them.
+  Add `legalActions` alone and the model gets a list to choose from (the
+  queue still checks only the schema); add `validate` alone and bad moves are
+  rejected with a reason the model sees, without a list.
+* The other tic-tac-toe pieces (`pendingDecisions`, `rules`, `victory`,
+  `reconcileBoard`, state in `sdk/state`, a panel section) are conveniences
+  of that adapter and its Global wiring. None is required by the SDK for a
+  seat to play.
+* Never let an optional feature become a prerequisite for a game
+  ([product intent](../PRODUCT_INTENT.md), invariant 6).
+
+## Tic-tac-toe, a full adapter
+
+Tic-tac-toe is the reference example of everything above implemented at once:
+it checks every move, scores the game and keeps its own canonical state. It
+is a worked example and a regression test, not the template every game has
+to follow.
 
 ## Files
 
@@ -28,7 +107,8 @@ and the Global script only as glue.
 
 ## The contract
 
-From [ARCHITECTURE.md](../ARCHITECTURE.md), "Adapter contract". The SDK calls
+From [ARCHITECTURE.md](../ARCHITECTURE.md), "Adapter contract". This is the full
+adapter. The SDK calls
 these as plain functions (`adapter.observe(seat)`, no `self`), so the
 tic-tac-toe adapter builds them as closures around its state.
 
@@ -187,7 +267,11 @@ lua5.2 tests/harness/run_tictactoe.lua --seed 4 --games 20 --mistakes 30 --save-
 | A wrong API key: the panel and host chat say to check the key; nothing is retried; no key text appears anywhere (#12) | not yet run |
 | A slow model with a longer host timeout is not cut off at 60 s (#12) | not yet run |
 
-## Adding another game
+## Adding another game (optional adapter)
+
+First ask whether the game needs an adapter at all: the generic sandbox
+plays existing tables without one. Write one only for rule checks, scoring or
+automation that is worth the upkeep. If you do:
 
 1. Copy the split: `rules.lua` (pure), `board.lua` (layout), `adapter.lua`
    (contract on `sdk/state`), `tts_board.lua` (TTS side, injected functions).

@@ -32,7 +32,7 @@ installer, terminal or config file**.
   per OS), produces larger, slower-starting bundles and is flagged more often
   by antivirus heuristics. Node single-executable apps have similar issues.
   Rust would work as well but adds a second toolchain the project does not use.
-- Toolchain: Go 1.24 (`connector/go.mod`, `GOTOOLCHAIN=local` in the Makefile
+- Toolchain: Go 1.24.1+ (`connector/go.mod`; 1.24.1 because the PDF module asks for it; `GOTOOLCHAIN=local` in the Makefile
   so nothing is downloaded implicitly). CI installs it with `actions/setup-go`.
 
 **Dependencies** (all permissive licences, read from the module sources):
@@ -43,14 +43,15 @@ installer, terminal or config file**.
 | `github.com/danieljoos/wincred` | v1.2.3 | MIT | Windows backend of go-keyring |
 | `github.com/godbus/dbus/v5` | v5.2.2 | BSD-2-Clause | Linux Secret Service backend |
 | `golang.org/x/sys` | v0.27.0 | BSD-3-Clause | Windows registry (start with computer) |
+| `github.com/ledongthuc/pdf` | v0.0.0-20261125152515-e8918f005efa | BSD-3-Clause | Text extraction from PDF rulebooks (#67); standard library only, no further modules |
 
 These licences require the copyright notice and licence text to accompany
 redistributed binaries, so every release archive carries a
 `THIRD_PARTY_NOTICES.txt`. The table is for reading only: the file is
 **generated at build time** (`connector/scripts/notices.py`, called by
 `release.sh` for each GOOS/GOARCH) from `go version -m <binary>`, so it lists
-exactly the modules linked into that binary (Windows links wincred and
-`x/sys`, Linux links godbus, macOS only go-keyring; test-only modules such as
+exactly the modules linked into that binary (every OS links the PDF module;
+Windows links wincred and `x/sys`, Linux links godbus, macOS only go-keyring; test-only modules such as
 testify, go-spew, go-difflib, objx and yaml.v3 are not linked) plus the Go
 toolchain's own `LICENSE` from `GOROOT`. Licence texts are read from the module
 cache. The build fails if a linked module has no licence file or its licence is
@@ -169,9 +170,10 @@ The host can give the Connector a text copy of the game's rules (issue #9).
 TTS later asks for the few sections that fit an AI decision; see
 [Rulebook excerpts (#9)](agents.md#rulebook-excerpts-9) for the prompt side.
 
-- **Accepted:** a UTF-8 `.txt` or `.md` file of at most 2 MiB. Invalid UTF-8,
-  NUL bytes, empty files and larger files are refused with a fixed notice;
-  PDFs and other formats must be converted to text first. A leading UTF-8 BOM
+- **Accepted:** a UTF-8 `.txt` or `.md` file of at most 2 MiB, or a PDF with
+  a text layer (see [PDF rulebooks](#pdf-rulebooks-67)). Invalid UTF-8, NUL
+  bytes, empty files and larger files are refused with a fixed notice; other
+  formats must be converted to text first. A leading UTF-8 BOM
   and Windows line endings are normalised. The display name is the file name
   without its folder, printable characters only, at most 80 characters
   (`rulebook` when nothing is left).
@@ -189,21 +191,79 @@ TTS later asks for the few sections that fit an AI decision; see
   first (ties by section id). A reply has the top 3 by default (the `limit`
   parameter may ask for fewer or more), at most 5, and at most 6000 bytes of
   excerpt text (the last hit may be cut short with `…`).
-- **Storage:** the original bytes go to `rulebook.txt` and the display name
+- **Storage:** the original text bytes (for a PDF: the extracted text, never
+  the PDF) go to `rulebook.txt` and the display name
   to `rulebook-name.txt` in the data folder (next to `settings.json`), written
   atomically with mode `0600`. The original text is kept, so sections are
   parsed again at start-up; a damaged file logs `rulebook could not be loaded`
   and the Connector still starts, without a rulebook. Removing the rulebook
   deletes both files.
 - **Logs:** counts only, never the text, file name, path or queries:
-  `rulebook saved: <n> sections, <n> bytes`, `rulebook removed`, `rulebook
-  upload refused: bad token`, `rulebook could not be loaded`. The search
+  `rulebook saved: <n> sections, <n> bytes` (with ` (from a PDF)` appended for
+  PDFs), `rulebook removed`, `rulebook upload refused: bad token`, `rulebook
+  upload refused: PDF <notice code>`, `rulebook could not be loaded`. The search
   handler logs nothing.
-- **Uploads:** Go keeps the part of a multipart upload larger than 1 MiB in a
-  temporary file while the request is parsed, and the standard HTTP server
-  removes it when the request ends. The body is capped at 2 MiB plus 64 KiB.
+- **Uploads:** the body is capped at 16 MiB plus 64 KiB (the PDF limit), and
+  the multipart form is parsed with the same in-memory limit, so no part of an
+  upload is spooled to a temporary file. A text file is still refused above
+  2 MiB.
   The data folder always exists when the Connector runs (the user config
   folder unless `--data-dir` says otherwise).
+
+### PDF rulebooks (#67)
+
+**Decision:** the Connector extracts the text of a PDF itself, instead of only
+documenting conversion outside MeepleMesh. Go's standard library has no PDF
+reader, so this adds one dependency, chosen after a review on 2026-12-07:
+
+| Candidate | Licence (module's `LICENSE`) | Dependencies | Maintenance | Verdict |
+| --- | --- | --- | --- | --- |
+| `rsc.io/pdf` v0.1.1 | BSD-3-Clause | standard library | frozen since 2014, no `go.mod` | not chosen |
+| `github.com/ledongthuc/pdf` | BSD-3-Clause | standard library | maintained fork of `rsc.io/pdf` (latest commit 2026-11-25; malformed-input and encryption tests) | **chosen** |
+
+Both downloaded through the module proxy; `notices.py` classifies the chosen
+module as BSD-3-Clause, so the licence allow-list needed no change. The module
+requires Go 1.24.1, hence the `go` line in `connector/go.mod`.
+
+How it works (`connector/internal/connector/pdftext.go`):
+
+- An upload is a PDF when its bytes start with `%PDF-` (the file name does
+  not matter). Its text is extracted, cleaned (invalid UTF-8 and control
+  characters dropped, blank-line runs collapsed, one blank line between
+  pages) and then handed to `ParseRulebook`: sectioning, search, storage and
+  every later limit are the text path's. Only the extracted text is saved.
+- **Limits:** 16 MiB PDF, 300 pages (checked before any page is read), 2 MiB
+  of extracted text (checked after every page), 20 s wall clock, one
+  extraction at a time.
+- **Failure modes**, each a fixed notice code: `e_rules_size` (over 16 MiB),
+  `e_pdf_pages`, `e_pdf_text` (over 2 MiB of text), `e_pdf_locked` (any
+  encrypted PDF, including ones that open without a password),
+  `e_pdf_broken` (the parser failed or panicked), `e_pdf_no_text` (no text
+  layer, e.g. a scanned rulebook: there is no OCR), `e_pdf_slow` (timeout),
+  `e_pdf_busy` (an earlier extraction is still running).
+- **Robustness:** the parser runs in a worker goroutine with `recover()`, so
+  a panic on a malformed file becomes `e_pdf_broken` and never stops the
+  Connector. A worker that times out cannot be killed; it keeps the single
+  extraction slot until it ends, so a parser stuck in a loop makes later PDF
+  uploads report `e_pdf_busy` (restart the Connector) instead of piling up
+  goroutines. Text uploads are not affected.
+- **Not bounded:** memory inside one page. A page's content stream is
+  decompressed by the parser, so a crafted "zip bomb" page can use a lot of
+  memory before the per-page text check runs (the 20 s timeout still answers
+  the request). See the [security audit](security-audit.md#sa-13).
+- Parser messages are never logged or shown (they can quote file bytes), and
+  the parser's debug output stays off (`pdf.DebugOn` is never set).
+- **Tests** build tiny PDFs by hand inside the test (invented text, no files
+  committed; `make forbidden` refuses `*.pdf`) and cover extraction, empty and
+  scanned pages, truncated and malformed files, bad xref offsets, oversized
+  files, too many pages, too much text, user-password and unknown-handler
+  encryption, recovered panics, timeout and the busy slot.
+- **Nothing outside the Connector changed:** the text/Markdown upload behaves
+  as before (its tests are unchanged apart from the page's `accept` list),
+  the TTS side (`sdk/connector/rules.lua`) and the rules-search API are
+  untouched, and sessions without the Connector (local model) work exactly as
+  before. There is still no in-game way to paste rules without the Connector;
+  that is outside #67.
 
 ### Settings page security
 
@@ -264,6 +324,10 @@ limitation; a GUI-subsystem build or tray icon is a follow-up).
   redirects). TTS can choose only among providers the user set up. Without
   this, any script in any loaded mod could send the user's key, or route
   requests through the user's machine, to a destination of its choosing.
+  The "Other" provider's saved key is **bound to its address**: changing the
+  address deletes the key unless a new one is pasted in the same form, because
+  any local client (not only the browser) can read the settings page's token
+  ([security audit SA-1](security-audit.md#sa-1)).
 - **The rulebook stays on the host's computer**: it is user-provided, possibly
   copyrighted text, never part of the TTS save, and TTS receives only the
   bounded excerpts it asks for over loopback.
@@ -277,9 +341,14 @@ limitation; a GUI-subsystem build or tray icon is a follow-up).
 
 **Does not protect against:**
 
-- **Other software running as the same user.** Any local program can call
-  `127.0.0.1:47326` and spend the user's quota (caps limit the damage), read
-  the fallback key file, or ask the OS credential store (depending on the OS's
+- **Other software running as the same user, other OS users, and scripts in
+  any TTS mod** (if TTS reaches loopback, P04). Any local client can call
+  `127.0.0.1:47326` and spend the user's quota, and, because the settings
+  page's CSRF token only stops other web pages, change the settings: caps,
+  default provider, keys, rulebook, start with computer
+  ([security audit SA-3](security-audit.md#sa-3)). Caps limit accidental
+  spending, not hostile software. Same-user programs can also read the
+  fallback key file or ask the OS credential store (depending on the OS's
   prompts). Malware on the computer is out of scope.
 - **A malicious host or mod.** Any TTS script on the host's machine (including
   other mods loaded in the same game) can call the Connector, use the

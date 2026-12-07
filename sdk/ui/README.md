@@ -15,6 +15,9 @@ status and diplomacy come later.
 | `host_config.lua` | Config model: connection modes (`local`, `connector`, `custom`), presets, URL/model/timeout validation, per-seat settings, `can_start`, saved (non-secret) form | none |
 | `seats.lua` | Seat list (TTS colours or an adapter list), occupancy from seated players, conflict descriptions | none |
 | `host_panel.lua` | Controller: routes XML events (host only), renders a diff of attribute updates, non-blocking connection test, memory-only key (off by default), section hook for #37 | none (UI adapter injected) |
+| `target.lua` | Where the panel lives (#66): `global_owned` (pasted Global UI), `global_merge` (one wrapper panel added to an existing mod's Global UI, originals kept, never `UI.setXml`), `object` (the controller's own UI); updates only `mm` ids. Merge and object are UNVERIFIED (probe P12) | `UI` (global_owned); injected UI instances otherwise |
+| `xml.lua` | Parses MeepleMesh's own panel XML into the `setXmlTable` element list, inlines `<Defaults>`, routes handlers to `<GUID>/<function>` | none |
+| `generic_section.lua` | "Generic game" window for generic mode (#16): whose turn, Start/Pause AI, Retry, Continue, AI questions (answer field, Skip), recent AI moves (Object, Revert), allowed mod buttons, last apply error; ids `mm_gen_*` in `mod/global.xml` (a separate host-only panel, inactive in the Global install) | none |
 | `connect_flow.lua` | "Connect a model" setup guide (#37): three choices, Connector steps, automatic detection and status, fills the connection from the Connector ([docs/developer/connector.md](../../docs/developer/connector.md)) | `Wait` (injectable); requests via `sdk/connector/client.lua` |
 
 The XML is `mod/global.xml`; the TTS glue (events, `onSave`/`onLoad`) is

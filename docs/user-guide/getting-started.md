@@ -23,7 +23,10 @@ step links to the detailed page for that topic.
   [Releases page](https://github.com/AndyW98/meeplemesh/releases/latest). Download the mod ZIP,
   `SHA256SUMS.txt` and, for cloud models, the Connector archive for your system.
 
-Today the only playable game is **tic-tac-toe**, the reference game that proves the whole loop.
+This page uses **tic-tac-toe**, an optional reference game built for MeepleMesh that proves the whole loop.
+To give an AI a seat at an **existing** TTS game without an adapter, use the controller object instead:
+[Add MeepleMesh to an existing mod](add-to-existing-mod.md). That generic mode (seats, whose turn, physical
+moves, questions, objections) is built and tested outside TTS, but **not yet checked in TTS**.
 
 ## 1. Install the mod
 
