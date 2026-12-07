@@ -307,6 +307,25 @@
           <Button id="mm_flow_provider" preferredWidth="260" onClick="mmUiClick">Provider</Button>
           <Button id="mm_flow_model" preferredWidth="420" onClick="mmUiClick">Model</Button>
         </HorizontalLayout>
+        <!-- Model picker (sdk/ui/connect_flow.lua): the Model button opens it. The search
+             applies on Enter or click-away (onEndEdit only, audit UI-4). -->
+        <VerticalLayout id="mm_flow_model_picker" class="mmCard" active="false" preferredHeight="372">
+          <InputField id="mm_flow_model_search" preferredHeight="30" characterLimit="100"
+                      placeholder="Search models, e.g. claude, gpt, free - then press Enter" onEndEdit="mmUiEndEdit"/>
+          <Text id="mm_flow_model_count" class="mmCol" preferredHeight="18"></Text>
+          <Button id="mm_flow_model_opt_1" active="false" preferredHeight="28" onClick="mmUiClick"></Button>
+          <Button id="mm_flow_model_opt_2" active="false" preferredHeight="28" onClick="mmUiClick"></Button>
+          <Button id="mm_flow_model_opt_3" active="false" preferredHeight="28" onClick="mmUiClick"></Button>
+          <Button id="mm_flow_model_opt_4" active="false" preferredHeight="28" onClick="mmUiClick"></Button>
+          <Button id="mm_flow_model_opt_5" active="false" preferredHeight="28" onClick="mmUiClick"></Button>
+          <Button id="mm_flow_model_opt_6" active="false" preferredHeight="28" onClick="mmUiClick"></Button>
+          <Button id="mm_flow_model_opt_7" active="false" preferredHeight="28" onClick="mmUiClick"></Button>
+          <Button id="mm_flow_model_opt_8" active="false" preferredHeight="28" onClick="mmUiClick"></Button>
+          <HorizontalLayout preferredHeight="30" childForceExpandWidth="false" spacing="8">
+            <Button id="mm_flow_model_prev" preferredWidth="120" onClick="mmUiClick">&lt; Previous</Button>
+            <Button id="mm_flow_model_next" preferredWidth="120" onClick="mmUiClick">Next &gt;</Button>
+          </HorizontalLayout>
+        </VerticalLayout>
         <VerticalLayout id="mm_flow_steps" spacing="6" childForceExpandHeight="false">
           <Text class="mmHeading" preferredHeight="26">Steps</Text>
           <Panel class="mmRule"/>
