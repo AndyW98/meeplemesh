@@ -2,6 +2,9 @@ package connector
 
 import (
 	"bytes"
+	"crypto/md5"
+	"crypto/rc4"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -119,6 +122,11 @@ func TestExtractPDFTextErrors(t *testing.T) {
 	encrypted := buildPDF(testPDFPages,
 		fmt.Sprintf("/Encrypt %d 0 R /ID [(0123456789abcdef) (0123456789abcdef)] ", 4+2*len(testPDFPages)),
 		fmt.Sprintf("<< /Filter /Standard /V 1 /R 2 /Length 40 /P -4 /O (%s) /U (%s) >>", pw, pw))
+	// Encrypted with an EMPTY user password (only an owner password): the parser opens it
+	// without asking, so only the Connector's own /Encrypt check refuses it.
+	openEncrypted := buildPDF(testPDFPages,
+		fmt.Sprintf("/Encrypt %d 0 R /ID [(0123456789abcdef) (0123456789abcdef)] ", 4+2*len(testPDFPages)),
+		emptyPasswordEncryptDict(pw, "0123456789abcdef"))
 	// An encryption handler the parser does not know.
 	customEnc := buildPDF(testPDFPages,
 		fmt.Sprintf("/Encrypt %d 0 R /ID [(0123456789abcdef) (0123456789abcdef)] ", 4+2*len(testPDFPages)),
@@ -146,6 +154,7 @@ func TestExtractPDFTextErrors(t *testing.T) {
 		{"no text (scanned)", buildPDF([][]string{{}, {}}, ""), ErrPDFNoText},
 		{"encrypted", encrypted, ErrPDFEncrypted},
 		{"unknown encryption", customEnc, ErrPDFEncrypted},
+		{"encrypted, empty user password", openEncrypted, ErrPDFEncrypted},
 		{"broken page tree", brokenTree, ErrPDFNoText},
 		{"bad operator", badOp, ErrPDFMalformed},
 	}
@@ -225,4 +234,25 @@ func TestCleanPDFText(t *testing.T) {
 	if got := cleanPDFText(in); got != want {
 		t.Fatalf("got %q want %q", got, want)
 	}
+}
+
+// emptyPasswordEncryptDict returns a Standard security handler dictionary (RC4 40-bit,
+// revision 2, PDF 32000-1:2008 section 7.6.3) whose user password is empty, so a reader
+// opens the file without a password. owner is any 32-byte /O value; id is the first /ID.
+func emptyPasswordEncryptDict(owner, id string) string {
+	pad := []byte{
+		0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
+		0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A,
+	}
+	p := uint32(0xFFFFFFFC) // /P -4
+	h := md5.New()
+	h.Write(pad) // the empty password, padded
+	h.Write([]byte(owner))
+	h.Write([]byte{byte(p), byte(p >> 8), byte(p >> 16), byte(p >> 24)})
+	h.Write([]byte(id))
+	key := h.Sum(nil)[:5]
+	c, _ := rc4.NewCipher(key)
+	u := make([]byte, len(pad))
+	c.XORKeyStream(u, pad)
+	return fmt.Sprintf("<< /Filter /Standard /V 1 /R 2 /Length 40 /P -4 /O (%s) /U <%s> >>", owner, hex.EncodeToString(u))
 }
