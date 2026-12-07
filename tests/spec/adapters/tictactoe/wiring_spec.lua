@@ -35,7 +35,7 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
     -- Host at White plays X by hand; Red (O) is an AI seat.
     local function human_vs_ai(options)
         options = options or {}
-        local host = { color = "White", steam_name = "Host", host = true }
+        local host = require("tts").userdata({ color = "White", steam_name = "Host", host = true })
         s = harness.boot({ seed = options.seed or 2, hold = options.hold, delay = options.delay,
             mistakes = options.mistakes, players = { host } })
         s.host = host
@@ -172,7 +172,7 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
     end)
 
     it("asks no model while the AI settings are incomplete", function()
-        local host = { color = "White", steam_name = "Host", host = true }
+        local host = require("tts").userdata({ color = "White", steam_name = "Host", host = true })
         s = harness.boot({ players = { host } })
         _G.onLoad("")
         harness.make_ai(s, "White") -- the host sits at White: a conflict, and no model is set

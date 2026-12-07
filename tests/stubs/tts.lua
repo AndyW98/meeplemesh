@@ -18,10 +18,26 @@ local M = { MOCK = true }
 
 local GLOBAL_NAMES = {
     "print", "log", "printToAll", "printToColor", "broadcastToAll",
-    "broadcastToColor", "Wait", "WebRequest", "JSON",
+    "broadcastToColor", "Wait", "WebRequest", "JSON", "Time",
 }
 
 local saved = nil
+
+--- Wrap table `t` in a real Lua userdata whose fields read and write `t`.
+-- In TTS, API globals (WebRequest, Wait, Time, UI, Player) and player
+-- instances are userdata, not tables (seen in TTS beta v20.0.2 by printing
+-- type(); docs/developer/tts-api-audit.md LUA-12). Pure Lua 5.2 cannot make
+-- userdata, so this borrows a temporary file handle and gives it its own
+-- metatable (debug.setmetatable sets it for this one object). Test-only.
+function M.userdata(t)
+    local handle = assert(io.tmpfile())
+    debug.setmetatable(handle, {
+        __index = t,
+        __newindex = t,
+        __metatable = "userdata stub",
+    })
+    return handle
+end
 
 -- Fake clock for Wait (TTS: Wait.time / Wait.frames / Wait.condition / Wait.stop).
 -- Time only moves when a test calls advance(); nothing runs in real time.
@@ -112,8 +128,10 @@ local function new_webrequest(env)
             end
             return nil
         end
+        -- TTS hands scripts a userdata request instance (see M.userdata).
+        request.instance = M.userdata(request)
         env.requests[#env.requests + 1] = request
-        return request
+        return request.instance
     end
 
     function web.get(url, callback) return web.custom(url, "GET", true, nil, {}, callback) end
@@ -351,9 +369,14 @@ function M.install()
     end
     _G.broadcastToAll = _G.printToAll
     _G.broadcastToColor = _G.printToColor
-    _G.Wait = env.wait
-    _G.WebRequest = new_webrequest(env)
+    -- Wait, WebRequest and Time are userdata in TTS (M.userdata); JSON is a table.
+    _G.Wait = M.userdata(env.wait)
+    _G.WebRequest = M.userdata(new_webrequest(env))
     _G.JSON = new_json()
+    -- Time.time: seconds since load (audit P05), here the fake clock.
+    _G.Time = M.userdata(setmetatable({}, {
+        __index = function(_, key) if key == "time" then return env.wait.now end end,
+    }))
 
     --- Complete request number `index` (1-based) with a response table
     -- ({response_code=..., text=..., is_error=..., error=...}) and call its callback.
@@ -361,7 +384,7 @@ function M.install()
         local request = assert(self.requests[index], "no request #" .. tostring(index))
         for k, v in pairs(response or {}) do request[k] = v end
         request.is_done = true
-        if request.callback then request.callback(request) end
+        if request.callback then request.callback(request.instance) end
         return request
     end
 

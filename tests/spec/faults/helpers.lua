@@ -19,7 +19,7 @@ M.FORBIDDEN = { "sk-", "Bearer", "http://", "https://", "api_key", "127.0.0.1", 
 -- Returns the harness session; s.used_x counts the X pieces placed by hand.
 function M.boot(options)
     options = options or {}
-    local host = { color = "White", steam_name = "Host", host = true }
+    local host = require("tts").userdata({ color = "White", steam_name = "Host", host = true })
     local model = faults.model({ seed = options.seed or 2, script = options.script, chaos = options.chaos })
     local s = harness.boot({ model = model, players = { host } })
     s.used_x, s.used_o = 0, 0

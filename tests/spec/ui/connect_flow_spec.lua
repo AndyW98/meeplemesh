@@ -5,8 +5,9 @@
 
 local tts = require("tts")
 
-local host = { host = true, color = "White" }
-local guest = { host = false, color = "Red" }
+local userdata = require("tts").userdata -- player instances are userdata in TTS
+local host = userdata({ host = true, color = "White" })
+local guest = userdata({ host = false, color = "Red" })
 local CANNOT_CONNECT = "Cannot connect to destination host"
 
 local function status_json(providers, extra)
