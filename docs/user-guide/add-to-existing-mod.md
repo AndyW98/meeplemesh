@@ -132,3 +132,9 @@ match their question (or the word "turn"). Without a rulebook they play without 
 - If the mod's own UI looks wrong after adding the controller, load the save again **without
   saving**, delete the controller and tell us in an issue.
 - Use only one controller per save.
+- **Settings gone after a reload?** The controller keeps its seats, connection and model only in
+  the saved game. **Save & Play** in the scripting editor reloads the last saved game without
+  saving first (TTS behaviour), so settings changed since then are lost. Save the game
+  (Games > Save & Load > Save) after setting up. After each load, host chat says either
+  "Settings restored from this save" or "No saved MeepleMesh settings in this save". (Not yet
+  checked in TTS, #91.)
