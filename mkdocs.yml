@@ -78,4 +78,5 @@ nav:
   - Testing:
       - "Iteration 3 in-game test plan": testing/iteration-3-in-game.md
       - "Root baseline test plan": testing/root-baseline.md
+      - "Iteration 4.1 bug tickets": testing/iteration-4.1-tickets.md
   - Test & coverage reports: reports/index.md
