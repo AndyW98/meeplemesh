@@ -96,7 +96,8 @@ describe("sdk.connector.client", function()
         local result
         c:probe(nil, function(r) result = r end)
         for i = 1, 4 do env:respond(i, { is_error = true, error = "Cannot connect to destination host" }) end
-        assert.same({ found = false, blocked = false, incompatible = false, error = "Cannot connect to destination host" }, result)
+        assert.same({ found = false, blocked = false, incompatible = false, waiting = false, port = 47326,
+            error = "Cannot connect to destination host" }, result)
 
         c:probe(nil, function(r) result = r end)
         env:respond(5, { is_error = true, error = "Insecure connection not allowed" })
@@ -110,17 +111,111 @@ describe("sdk.connector.client", function()
         assert.is_false(result.found)
     end)
 
-    it("times out a probe that never answers and ignores the late reply", function()
+    local function urls()
+        local list = {}
+        for i, r in ipairs(env.requests) do list[i] = r.url:match(":(%d+)/") + 0 end
+        return list
+    end
+
+    it("waits long on the first port and asks it again before any other port (#86)", function()
         local c = client_mod.new()
-        local results = {}
-        c:probe(nil, function(r) results[#results + 1] = r end)
-        env.wait:advance(client_mod.TIMEOUT_S)
+        local results, notices = {}, {}
+        c:probe(nil, function(r) results[#results + 1] = r end, function(port) notices[#notices + 1] = port end)
+        assert.same({ 47326 }, urls())
+        -- TTS holds the request while its network prompt is open: no callback at all.
+        env.wait:advance(client_mod.PROMPT_NOTICE_S - 1)
+        assert.same({}, notices)
+        env.wait:advance(1)
+        assert.same({ 47326 }, notices) -- the caller can now say "click Allow"
+        env.wait:advance(client_mod.PROMPT_TIMEOUT_S - client_mod.PROMPT_NOTICE_S - 1)
+        assert.same({ 47326 }, urls()) -- a short probe timeout no longer moves on
+        env.wait:advance(1)
         assert.is_true(env.requests[1].disposed)
-        env:respond(1, { response_code = 200, text = status_json() }) -- late: ignored
-        for i = 2, 4 do env:respond(i, { is_error = true, error = "x" }) end
+        assert.same({ 47326, 47326 }, urls()) -- same port again, no new destination
+        env.wait:advance(client_mod.PROMPT_TIMEOUT_S - 1)
+        assert.same({ 47326, 47326 }, urls())
+        assert.equal(0, #results)
+        env.wait:advance(1)
+        -- only now the other ports, each with the short timeout
+        assert.same({ 47326, 47326, 47327 }, urls())
+        env.wait:advance(client_mod.TIMEOUT_S)
+        env.wait:advance(client_mod.TIMEOUT_S)
+        env.wait:advance(client_mod.TIMEOUT_S)
+        assert.same({ 47326, 47326, 47327, 47328, 47329 }, urls())
         assert.equal(1, #results)
         assert.is_false(results[1].found)
+        assert.is_true(results[1].waiting)
+        assert.equal(47326, results[1].port)
         assert.equal("timeout", results[1].error)
+        assert.same({ 47326 }, notices) -- once per probe
+        env:respond(1, { response_code = 200, text = status_json() }) -- late: ignored
+        assert.equal(1, #results)
+        -- the bound documented in client.lua
+        assert.equal(69, client_mod.PROMPT_ATTEMPTS * client_mod.PROMPT_TIMEOUT_S + 3 * client_mod.TIMEOUT_S)
+    end)
+
+    it("finds a Connector on the default port with one destination when the host allows late (#86)", function()
+        local c = client_mod.new()
+        local result
+        c:probe(nil, function(r) result = r end)
+        env.wait:advance(client_mod.PROMPT_TIMEOUT_S + 10) -- host reads the prompt for 40 s
+        env:respond(2, { response_code = 200, text = status_json() })
+        assert.is_true(result.found)
+        assert.equal(47326, result.port)
+        assert.same({ 47326, 47326 }, urls())
+        env.wait:advance(200)
+        assert.same({ 47326, 47326 }, urls())
+    end)
+
+    it("moves on at once when the first port answers without a Connector", function()
+        local c = client_mod.new()
+        local result, noticed = nil, false
+        c:probe(nil, function(r) result = r end, function() noticed = true end)
+        env:respond(1, { is_error = true, error = "Cannot connect to destination host" }) -- refused
+        assert.same({ 47326, 47327 }, urls())
+        env:respond(2, { response_code = 200, text = status_json() })
+        assert.equal(47327, result.port)
+        env.wait:advance(client_mod.PROMPT_NOTICE_S)
+        assert.is_false(noticed) -- the notice stops once the first port answered
+    end)
+
+    it("gives the last known port the long wait, and reports not waiting after a refusal there", function()
+        local c = client_mod.new()
+        local result
+        c:probe(47328, function(r) result = r end)
+        env.wait:advance(client_mod.TIMEOUT_S)
+        assert.same({ 47328 }, urls())
+        env:respond(1, { is_error = true, error = "Cannot connect to destination host" })
+        for i = 2, 4 do env:respond(i, { is_error = true, error = "Cannot connect to destination host" }) end
+        assert.same({ 47328, 47326, 47327, 47329 }, urls())
+        assert.is_false(result.waiting)
+        assert.equal(47328, result.port)
+    end)
+
+    it("reports waiting when the first port only timed out, even if the other ports refused", function()
+        local c = client_mod.new()
+        local result
+        c:probe(nil, function(r) result = r end)
+        for _ = 1, client_mod.PROMPT_ATTEMPTS do env.wait:advance(client_mod.PROMPT_TIMEOUT_S) end
+        for i = 3, 5 do env:respond(i, { is_error = true, error = "Cannot connect to destination host" }) end
+        assert.is_true(result.waiting)
+        assert.is_false(result.blocked)
+    end)
+
+    it("a new probe abandons the previous one, so it never goes on to other ports", function()
+        local c = client_mod.new()
+        local first, second = {}, {}
+        c:probe(nil, function(r) first[#first + 1] = r end, function() first.noticed = true end)
+        c:probe(nil, function(r) second[#second + 1] = r end)
+        assert.is_true(env.requests[1].disposed)
+        env.wait:advance(client_mod.PROMPT_NOTICE_S)
+        assert.is_nil(first.noticed)
+        env:respond(1, { is_error = true, error = "Cannot connect" }) -- late reply to the old probe
+        assert.same({ 47326, 47326 }, urls())
+        assert.equal(0, #first)
+        env:respond(2, { response_code = 200, text = status_json() })
+        assert.equal(1, #second)
+        assert.equal(0, #first)
     end)
 
     it("cancel_all drops pending callbacks", function()
