@@ -616,8 +616,8 @@ function M.new(options)
                 return true
             end,
             -- #89: switch an allowed button between "a person presses it"
-            -- (default) and "the AI presses it directly". Not wired into the
-            -- panel yet (sdk/ui/generic_section.lua); rows carry `direct`.
+            -- (default) and "the AI presses it directly" (the panel's
+            -- per-row "Ask a person" / "AI presses" button).
             toggle_button_direct = function(row)
                 local b = button_at(row)
                 if not b then return nil, "No button in that row." end

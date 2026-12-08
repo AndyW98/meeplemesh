@@ -150,10 +150,12 @@ can change to that colour, press, and change back), then type `!done Red` in cha
 MeepleMesh window, or press **Skip** if nobody presses it. The AI's next turn tells it whether
 the press was confirmed; MeepleMesh cannot see by itself whether a mod's button did anything.
 
-Limitation: buttons that do not care who presses them could be pressed by MeepleMesh itself
-("direct" presses), but the window has no switch for that yet; every allowed button is handed to
-a person. This is slower, but it never leaves a mod's script half-run or applies a choice to the
-wrong player.
+**Letting MeepleMesh press a button itself.** An allowed button shows a second switch, **Ask a
+person** (the default). Press it to change it to **AI presses**: then MeepleMesh presses that button
+itself when an AI seat chooses it, without asking anyone. Use this only for buttons that do not
+care who presses them (for example a shared "next round" or a dice roller); a button that gives a
+choice to the player who pressed it would not reach the AI's seat. Press **AI presses** again to
+go back to asking a person. (Not yet checked in TTS, #89.)
 
 ### Rulebook
 

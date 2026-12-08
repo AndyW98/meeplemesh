@@ -78,7 +78,8 @@ function M.move_ids(i)
 end
 
 function M.button_ids(i)
-    return { row = "mm_gen_btn_row_" .. i, text = "mm_gen_btn_text_" .. i, allow = "mm_gen_btn_allow_" .. i }
+    return { row = "mm_gen_btn_row_" .. i, text = "mm_gen_btn_text_" .. i, allow = "mm_gen_btn_allow_" .. i,
+        mode = "mm_gen_btn_mode_" .. i }
 end
 
 --- Every element id of the section (for the XML check).
@@ -121,6 +122,7 @@ local function row_target(id)
     end
     for i = 1, M.BUTTON_ROWS do
         if id == M.button_ids(i).allow then return "btn_allow", i end
+        if id == M.button_ids(i).mode then return "btn_mode", i end
     end
     return nil
 end
@@ -186,6 +188,8 @@ function M.new(opts)
                 if m then call("revert", m.id) end
             elseif kind == "btn_allow" then
                 call("toggle_button", row)
+            elseif kind == "btn_mode" and type(game.toggle_button_direct) == "function" then
+                call("toggle_button_direct", row) -- #89: optional control
             end
         end
     end
@@ -274,6 +278,11 @@ function M.new(opts)
             if r then
                 set(d, ids.text, "value", text(r.text, 80))
                 set(d, ids.allow, "text", r.allowed and "Allowed" or "Allow")
+                -- #89: an allowed button is handed to a person unless the host
+                -- lets the AI press it directly (only safe when the button does
+                -- not depend on who clicks it).
+                set(d, ids.mode, "active", bool(r.allowed and type(game.toggle_button_direct) == "function"))
+                set(d, ids.mode, "text", r.direct and "AI presses" or "Ask a person")
             end
         end
     end
