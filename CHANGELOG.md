@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.0](https://github.com/AndyW98/meeplemesh/compare/v1.5.0...v1.6.0) (2026-12-08)
+
+### Features
+
+* Root playtest fixes for generic mode (iteration 4.1) ([#100](https://github.com/AndyW98/meeplemesh/issues/100)) ([da3c769](https://github.com/AndyW98/meeplemesh/commit/da3c769548f7a92cb35eb892343539fdb54ec4e6)), closes [#94](https://github.com/AndyW98/meeplemesh/issues/94) [#91](https://github.com/AndyW98/meeplemesh/issues/91) [#91](https://github.com/AndyW98/meeplemesh/issues/91)
+
 ## [1.5.0](https://github.com/AndyW98/meeplemesh/compare/v1.4.0...v1.5.0) (2026-12-07)
 
 ### Features
