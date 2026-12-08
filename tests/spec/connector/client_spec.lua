@@ -171,12 +171,13 @@ describe("sdk.connector.client", function()
         local c = client_mod.new()
         local result, noticed = nil, false
         c:probe(nil, function(r) result = r end, function() noticed = true end)
+        env.wait:advance(client_mod.PROMPT_NOTICE_S - 1)
         env:respond(1, { is_error = true, error = "Cannot connect to destination host" }) -- refused
         assert.same({ 47326, 47327 }, urls())
+        env.wait:advance(client_mod.TIMEOUT_S - 1) -- past the notice time, 47327 still pending
+        assert.is_false(noticed) -- the notice stops once the first port answered
         env:respond(2, { response_code = 200, text = status_json() })
         assert.equal(47327, result.port)
-        env.wait:advance(client_mod.PROMPT_NOTICE_S)
-        assert.is_false(noticed) -- the notice stops once the first port answered
     end)
 
     it("gives the last known port the long wait, and reports not waiting after a refusal there", function()
