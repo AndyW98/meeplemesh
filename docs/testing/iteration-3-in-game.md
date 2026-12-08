@@ -79,7 +79,7 @@ Also from iteration 1 and 2, as one list (details stay in the linked pages):
    save file is unverified (audit SP-10).
 5. **Check the first load** (rows A-1 and A-9): host chat shows
    `[MeepleMesh] MeepleMesh <version> (<channel>) loaded`; no Lua errors in the `~` console; the
-   MeepleMesh button is top right; the panel fits on screen.
+   MeepleMesh button is top centre, below the menu bar; the panel fits on screen.
 6. **Record** TTS version and branch (main menu corner; Steam > Properties > Betas), OS, and the
    MeepleMesh version shown in the panel. These go into every run record.
 

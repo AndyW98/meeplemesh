@@ -96,8 +96,10 @@ The controller has no `mod/controller.xml` on purpose: nothing may be pasted
 into an existing mod's Global UI. Instead the bundler generates the module
 `sdk.build_ui` (`{ global = "<text of mod/global.xml>" }`, one key per
 `mod/<target>.xml`) into every bundle that requires it, and the controller
-parses it with `sdk/ui/xml.lua`. `make deploy` does not push object scripts;
-paste `build/mod/controller.lua` into the controller object of a LOCAL save
+parses it with `sdk/ui/xml.lua`. `make deploy` pushes only the Global script;
+`make deploy-controller` pushes `build/mod/controller.lua` into the controller
+object of a LOCAL save once that block has a placeholder script (see
+[Deploying the controller](#deploying-the-controller-to-a-block)), or paste it by hand
 ([Add MeepleMesh to an existing mod](../user-guide/add-to-existing-mod.md)).
 No saved-object JSON is generated: the saved-object file format is not in
 the audit, so the release ships paste instructions instead.
@@ -204,6 +206,24 @@ Only one program can listen on port 39998: close Atom/VS Code TTS plugins
 first. TTS's own port 39999 may accept connections from other machines
 (EE-3, unverified); block it in your host firewall.
 
+### Deploying the controller to a block
+
+`make deploy-controller` (`tts_deploy.py --controller`) sends Save & Play for
+the controller object only (Global untouched, messages 0 and 1 only, never 3).
+TTS's Save & Play ignores an object that has **no script** (EE-12, observed by
+the owner, issue #92), so a brand-new block must be primed once:
+
+1. Spawn a block in your local save, right-click it > **Scripting** >
+   **Scripting Editor**, type the single line `-- MeepleMesh controller`,
+   click **Save & Play**.
+2. `make deploy-controller` (with several candidates:
+   `make deploy-controller OBJECT_GUID=<guid>`). The tool finds the one object
+   whose script starts with `-- MeepleMesh`, keeps its UI, and refuses any
+   object whose script is not ours unless `--allow-replace`.
+
+If the block is not listed, the tool sends nothing and prints these steps.
+Status: mocked (fake server); not run against real TTS.
+
 ### Manual paste fallback
 
 If the editor API does not work for you (or you prefer not to use it):
@@ -245,6 +265,7 @@ files are written even when tests fail.
 | Bundle loads on reference Lua 5.2 without `require`/`load`/`package`, prints the stamped version | mocked (stubbed `print`, reference Lua, not MoonSharp) |
 | Bundle runs in TTS (MoonSharp) | **not run** (needs owner; audit M6) |
 | Deploy protocol (messages 0/1, loopback, UI kept, guard) | mocked (fake local editor server) |
+| Controller deploy and the fresh-block placeholder step (EE-12) | mocked; **not run** in TTS |
 | Deploy against real TTS | **not run** (needs owner; audit P08, M7) |
 | IPv6 (`::1`) deploy | test skipped here (no IPv6 loopback in this container) |
 | `scripts/install-tools.sh` install path | only `--check` run here |

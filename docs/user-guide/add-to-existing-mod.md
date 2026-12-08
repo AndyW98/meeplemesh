@@ -27,13 +27,29 @@ replaced.
    moves it by accident.
 3. Right-click it > **Scripting** > **Scripting Editor**. Paste the whole `controller.lua` from the
    ZIP into this object's script and click **Save & Play**. Do **not** paste anything into the
-   Global script or the Global UI.
+   Global script or the Global UI. Pasting in TTS's own editor is the supported way for a fresh block;
+   the external-editor deploy tool needs a placeholder first (see the developer steps below).
+   Whether the in-game editor accepts a block with no script yet is not checked (issue #92).
 4. Save the game (Games > Save & Load > Save).
+
+### Developers: deploying to a fresh block with the tool
+
+TTS's external editor ignores objects that have no script yet, so `make deploy-controller` cannot
+find a brand-new block. Prepare it once:
+
+1. In the block's **Scripting Editor** type the single line `-- MeepleMesh controller` and click
+   **Save & Play**.
+2. Run `make deploy-controller` (add `OBJECT_GUID=<guid>` if several objects carry a MeepleMesh
+   script). If the block is not found, the tool sends nothing and repeats these steps.
+3. Save the game (Games > Save & Load > Save).
+
+This was only run against a fake server; whether TTS lists the block after step 1 is to be checked
+in game (issue #92).
 
 ## Check it loaded
 
 - Host chat shows `[MeepleMesh] MeepleMesh <version> (stable) loaded`.
-- The host sees a **MeepleMesh** button at the top right, next to the mod's own buttons, which all
+- The host sees a **MeepleMesh** button at the top centre, below the menu bar, which all
   still work. Other players don't see the button.
 - If MeepleMesh could not read the mod's UI completely, it does not touch it: chat says
   "The host panel is shown on the controller object instead", and the panel appears on the

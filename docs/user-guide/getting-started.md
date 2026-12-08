@@ -41,11 +41,11 @@ The short version is below; the full steps are on [Install](install.md).
 5. Click **Save & Play**, then save the game.
 
 If it worked, host chat shows `[MeepleMesh] MeepleMesh <version> (stable) loaded`. A
-**MeepleMesh** button also appears at the top right, and only the host can see it.
+**MeepleMesh** button also appears at the top centre, below the menu bar, and only the host can see it.
 
 ## 2. Connect a model
 
-Click **MeepleMesh** (top right) to open the host settings panel. In **Connect a model**, choose a
+Click **MeepleMesh** (top centre, below the menu bar) to open the host settings panel. In **Connect a model**, choose a
 **Connection** mode. Each mode has its own detailed page.
 
 === "Local model (no key)"

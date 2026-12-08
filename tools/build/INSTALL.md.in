@@ -40,7 +40,7 @@ file.)
    TTS version; this step has not been checked in game yet.)
 5. Click **Save & Play**.
 6. Host chat shows `[MeepleMesh] MeepleMesh @VERSION@ (@CHANNEL@) loaded`, and
-   the host sees a **MeepleMesh** button at the top right that opens the
+   the host sees a **MeepleMesh** button at the top centre, below the menu bar that opens the
    host settings panel.
 7. Save the game (Games > Save & Load > Save) so the script is kept.
 

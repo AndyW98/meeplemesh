@@ -21,7 +21,7 @@ COVERAGE_DIR := $(REPORTS)/coverage
 export PYTHONDONTWRITEBYTECODE := 1
 
 .DEFAULT_GOAL := help
-.PHONY: help build lint test test-lua test-tools test-connector harness live-harness connector connector-release coverage check forbidden deploy deploy-dry-run release tools-check clean
+.PHONY: help build lint test test-lua test-tools test-connector harness live-harness connector connector-release coverage check forbidden deploy deploy-dry-run deploy-controller release tools-check clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-15s %s\n", $$1, $$2}'
@@ -84,6 +84,9 @@ deploy: build ## Push build/mod/global.lua into the loaded LOCAL dev save (loopb
 
 deploy-dry-run: build ## Fetch scripts from TTS and report what deploy would change
 	$(PYTHON) tools/deploy/tts_deploy.py --bundle $(BUILD_DIR)/global.lua --ui $(BUILD_DIR)/global.xml --dry-run
+
+deploy-controller: build ## Push build/mod/controller.lua into the controller block (needs a placeholder script first; OBJECT_GUID= optional)
+	$(PYTHON) tools/deploy/tts_deploy.py --controller --bundle $(BUILD_DIR)/controller.lua $(if $(OBJECT_GUID),--object-guid $(OBJECT_GUID),)
 
 release: ## Build release assets (mod + Connector) into dist/ (VERSION= required, e.g. make release VERSION=1.2.3)
 	@if [ "$(VERSION)" = "0.0.0-dev" ]; then echo "set VERSION, e.g. make release VERSION=1.2.3" >&2; exit 2; fi
