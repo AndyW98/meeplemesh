@@ -60,7 +60,11 @@ you to allow it. A **shield icon** appears at the bottom left of the screen,
 next to the chat button: click it to open the **Network access** prompt. While
 you have not answered, the panel stays on "Testing connection..." and shows
 which address (host and port) to allow; the test finishes once you allow it. TTS's scripting API does not say whether that prompt
-is open, so the hint appears for every pending test (#58).
+is open, so the hint appears for every pending test (#58). TTS asks once per
+address and port. The **Setup guide** for the MeepleMesh Connector waits on
+the Connector's usual port (up to a minute) before it tries its other ports,
+and says *Waiting for Tabletop Simulator: click Allow in its network prompt*
+meanwhile, so one Allow is normally enough (#86, #87; not yet checked in TTS).
 
 A successful test does not start the AI: the game section then says
 **AI ready: press Start AI** (#57).
