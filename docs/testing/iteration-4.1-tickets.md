@@ -1,5 +1,7 @@
 # Iteration 4.1 bug tickets (draft, from the 2026-12-07 Root test in TTS)
 
+**Filed as #85–#92 (iteration 4.1) and #93 (iteration 5).** Fixes: see the [iteration 4.1 checkpoint](../iterations/iteration-4.1-checkpoint.md).
+
 Drafts to file as GitHub issues. Labels: `bug`, `iteration-4`, plus the area label shown.
 Every ticket is game-agnostic: Root is only where the bug was seen.
 
