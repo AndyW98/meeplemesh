@@ -33,7 +33,7 @@ replaced.
 ## Check it loaded
 
 - Host chat shows `[MeepleMesh] MeepleMesh <version> (stable) loaded`.
-- The host sees a **MeepleMesh** button at the top right, next to the mod's own buttons, which all
+- The host sees a **MeepleMesh** button at the top centre, below the menu bar, which all
   still work. Other players don't see the button.
 - If MeepleMesh could not read the mod's UI completely, it does not touch it: chat says
   "The host panel is shown on the controller object instead", and the panel appears on the

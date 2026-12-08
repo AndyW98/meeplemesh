@@ -65,7 +65,7 @@ replace it: use the controller object instead, see
 ## 5. Check it loaded
 
 - Host chat shows `[MeepleMesh] MeepleMesh <version> (stable) loaded`.
-- The host sees a **MeepleMesh** button at the top right. It opens the host settings panel, and
+- The host sees a **MeepleMesh** button at the top centre, below the menu bar. It opens the host settings panel, and
   the panel's top line shows the same version.
 - For tic-tac-toe, a 3 by 3 grid and the X and O pieces appear in the middle of the table.
 
