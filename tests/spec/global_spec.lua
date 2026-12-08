@@ -21,7 +21,9 @@ describe("mod/global.lua", function()
         dofile("mod/global.lua")
         assert.is_function(_G.onLoad)
         _G.onLoad("")
-        assert.same({ "[MeepleMesh] MeepleMesh 0.0.0-dev (dev) loaded" }, env.printed)
+        -- #91: a save without settings says so, and why Save & Play loses unsaved changes
+        assert.same({ "[MeepleMesh] MeepleMesh 0.0.0-dev (dev) loaded",
+            require("sdk.host.runtime").NOTICE_DEFAULTS }, env.printed)
         assert.same({}, env.logged)
         assert.same({}, env.broadcast)
     end)

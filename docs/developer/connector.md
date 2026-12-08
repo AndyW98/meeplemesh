@@ -403,16 +403,21 @@ No certificates, keys or signing secrets are in the repository.
 
 ## TTS side
 
-- `sdk/connector/client.lua` probes `GET /meeplemesh/status` on 47326-47329
-  (last known port first, 3 s Lua-side timeout each), validates `app` and
-  `api`, and exposes `check` and `models`. Requests use the same WebRequest
+- `sdk/connector/client.lua` probes `GET /meeplemesh/status` on 47326-47329,
+  validates `app` and `api`, and exposes `check` and `models`. The first port
+  (last known, else 47326) gets two 30 s attempts before any other port is
+  tried, because TTS holds a request to a new address while its network-access
+  prompt is open and asks again for every new port (#86); the other ports get
+  3 s each (at most 69 s per probe). A first port that only timed out is
+  reported as `waiting` (the guide says to click Allow, #87); a new probe
+  abandons the previous one. Requests use the same WebRequest
   transport as the providers; no key is ever sent.
 - `sdk/ui/connect_flow.lua` is a host-panel section (`controller:add_section`).
   The **Setup guide** button (always visible) opens an overlay with three
   choices; *Cloud provider* shows four numbered steps, the release page
   `https://github.com/AndyW98/meeplemesh/releases/latest` in a read-only text
   field, and a status line. While the overlay is open it polls every 3 s until
-  connected. States: *searching*, *not running*, *TTS blocked localhost*,
+  connected. States: *searching*, *waiting for TTS's network prompt*, *not running*, *TTS blocked localhost*,
   *incompatible Connector*, *no key*, *checking*, *key rejected*, *provider
   unreachable*, *provider error*, *connected*. When connected it sets the
   connection mode to Connector, the base URL to

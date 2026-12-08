@@ -14,6 +14,18 @@ the Connector is just another OpenAI-compatible base URL with no key in TTS).
 | `client.lua` | Candidate ports, base URLs, `probe`, `check`, `models`, status parsing; Lua-side timeouts, late replies dropped | `WebRequest` (via `sdk/providers/webrequest_transport.lua`), `Wait` (injectable) |
 | `rules.lua` | Rulebook lookups for agent prompts (#9): `query_string`, `parse_hits`, `status`, `search`, a memory-only cache and `rules_for_hook` for `sdk/agents/queue.lua`; the Connector's limits are applied again on the TTS side | `WebRequest` (via `sdk/connector/client.lua`), `Wait` (injectable) |
 
+`probe` asks the first port (the last known port, else 47326) twice with a
+30 s timeout before it tries any other port, and the other ports with 3 s
+each. TTS holds a request to a new address, with no callback, while its
+network-access prompt is open, and it asks per host and port (audit WR-22,
+#86): moving on after a short timeout opened one prompt per port. A result
+with `waiting = true` means the first port never answered (probably the
+prompt; shown as "click Allow", #87), `waiting = false` that it answered
+(e.g. connection refused). `on_wait(port)` runs once after 5 s without an
+answer. Starting a probe abandons the previous one. Unverified in TTS:
+whether disposing a request that waits for the prompt and asking the same
+address again keeps the prompt or opens a new one.
+
 `rules.lua` asks the Connector for the few rulebook sections that fit a
 decision. It asks `GET /meeplemesh/rules/status` and
 `GET /meeplemesh/rules/search`, turns the words into a query (ASCII letters

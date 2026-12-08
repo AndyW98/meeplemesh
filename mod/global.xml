@@ -37,7 +37,7 @@
   <InputField fontSize="13" textColor="#E6E9EF" colors="#0F1217|#141922|#141922|#1A1D23"/>
 </Defaults>
 
-<Button id="mm_toggle" visibility="Host" rectAlignment="UpperRight" offsetXY="-10 -60" width="120" height="30"
+<Button id="mm_toggle" visibility="Host" rectAlignment="UpperCenter" offsetXY="0 -110" width="120" height="30"
         class="mmPrimary" onClick="mmUiClick" tooltip="MeepleMesh host settings">MeepleMesh</Button>
 
 <!-- Generic game controls (#16, #66; sdk/ui/generic_section.lua). Only the controller

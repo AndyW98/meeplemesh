@@ -27,7 +27,19 @@ M.API_VERSION = 1
 M.DEFAULT_PORT = 47326
 M.CANDIDATE_PORTS = { 47326, 47327, 47328, 47329 }
 M.HOST = "127.0.0.1"
-M.TIMEOUT_S = 3        -- status probes (loopback: a running Connector answers at once)
+M.TIMEOUT_S = 3        -- status probes of the other ports (loopback: a running Connector answers at once)
+-- The first port a probe tries (the last known port, else DEFAULT_PORT) waits
+-- longer and is asked again before any other port is tried (#86). TTS holds a
+-- request to a new address until the host answers its network-access prompt
+-- (audit WR-22). The prompt is per destination, so moving on to the next port
+-- after a short timeout opened one more prompt per port. While the prompt is
+-- open, the request just hangs: there is no callback and no "pending" state
+-- (observed in TTS v20.0.2 beta, #58/#86). UNVERIFIED: whether disposing the
+-- hung request and asking the same address again keeps or reopens that prompt.
+M.PROMPT_TIMEOUT_S = 30  -- per attempt on the first port
+M.PROMPT_ATTEMPTS = 2    -- attempts on the first port before the other ports
+M.PROMPT_NOTICE_S = 5    -- no answer by then: tell the caller TTS may be waiting for the host
+-- Longest probe: PROMPT_ATTEMPTS * PROMPT_TIMEOUT_S + 3 * TIMEOUT_S = 69 s.
 M.CHECK_TIMEOUT_S = 25 -- key checks (the Connector asks the provider, up to 20 s)
 M.RELEASES_URL = "https://github.com/AndyW98/meeplemesh/releases/latest"
 
@@ -157,19 +169,32 @@ function Client:cancel_all()
 end
 
 --- GET http://127.0.0.1:<port><path>. callback(response) runs once with
--- { status, body } or { error }, unless cancel_all() is called first.
+-- { status, body } or { error } ({ error = "timeout", timeout = true } when
+-- nothing answered in timeout_s), unless cancel_all() or the returned
+-- cancel() is called first.
 function Client:get(port, path, timeout_s, callback)
     local generation, done, timer, handle = self.generation, false, nil, nil
     local wait = self:wait_api()
+    local function stop_timer()
+        if timer and wait and wait.stop then pcall(wait.stop, timer) end
+        timer = nil
+    end
     local function finish(response)
         if done then return end
         done = true
-        if timer and wait and wait.stop then pcall(wait.stop, timer) end
+        stop_timer()
         if generation ~= self.generation then return end
         callback(response)
     end
+    local function cancel()
+        if done then return end
+        done = true
+        stop_timer()
+        if handle and handle.cancel then pcall(handle.cancel) end
+    end
     if wait then
         timer = wait.time(function()
+            timer = nil
             if handle and handle.cancel then pcall(handle.cancel) end
             finish({ error = "timeout", timeout = true })
         end, timeout_s)
@@ -185,43 +210,96 @@ function Client:get(port, path, timeout_s, callback)
             finish({ status = r.status, body = r.body })
         end
     end)
+    return { cancel = cancel }
 end
 
---- Look for a running Connector, trying `preferred` first, then the candidate
--- ports. callback(result):
+--- Look for a running Connector, trying `preferred` (else DEFAULT_PORT) first,
+-- then the other candidate ports. callback(result):
 --   { found = true, port = n, status = <parse_status> }
---   { found = false, blocked = bool, incompatible = bool, error = <first error text> }
-function Client:probe(preferred, callback)
-    local order, seen = {}, {}
-    if type(preferred) == "number" and is_candidate(preferred) then
-        order[1], seen[preferred] = preferred, true
-    end
+--   { found = false, blocked = bool, incompatible = bool, waiting = bool,
+--     port = <first port>, error = <first error text> }
+-- waiting = true: the first port never answered (every attempt timed out), so
+-- TTS is probably still waiting for the host to allow that address (#87);
+-- false means it answered (e.g. connection refused: nothing listens there).
+--
+-- The first port gets PROMPT_ATTEMPTS attempts of PROMPT_TIMEOUT_S each; the
+-- other ports are tried only after it answered without the Connector or after
+-- those attempts all timed out (#86). on_wait(port), optional, runs once when
+-- the first port has not answered after PROMPT_NOTICE_S.
+-- Only one probe runs at a time: a new probe() abandons the previous one (its
+-- request is disposed and its callbacks never run), so an old search cannot
+-- go on to open prompts for the other ports.
+function Client:probe(preferred, callback, on_wait)
+    if self.current_probe then self.current_probe() end
+    local first = (type(preferred) == "number" and is_candidate(preferred)) and preferred or M.DEFAULT_PORT
+    local order = { first }
     for _, p in ipairs(M.CANDIDATE_PORTS) do
-        if not seen[p] then order[#order + 1] = p end
+        if p ~= first then order[#order + 1] = p end
     end
-    local blocked, incompatible, first_error = false, false, nil
-    local function try(i)
+    local wait = self:wait_api()
+    local live, request, notice = true, nil, nil
+    local function stop_notice()
+        if notice and wait and wait.stop then pcall(wait.stop, notice) end
+        notice = nil
+    end
+    local function abandon()
+        live = false
+        stop_notice()
+        if request then request.cancel() end
+    end
+    self.current_probe = abandon
+    local function done(result)
+        if self.current_probe == abandon then self.current_probe = nil end
+        live = false
+        stop_notice()
+        callback(result)
+    end
+    local generation = self.generation
+    if wait and on_wait then
+        notice = wait.time(function()
+            notice = nil
+            if live and generation == self.generation then on_wait(first) end
+        end, M.PROMPT_NOTICE_S)
+    end
+
+    local blocked, incompatible, waiting, first_error = false, false, false, nil
+    local function try(i, attempt)
         local port = order[i]
         if not port then
-            callback({ found = false, blocked = blocked, incompatible = incompatible, error = first_error })
+            done({ found = false, blocked = blocked, incompatible = incompatible, waiting = waiting,
+                port = first, error = first_error })
             return
         end
-        self:get(port, "/meeplemesh/status", M.TIMEOUT_S, function(r)
+        local timeout = i == 1 and M.PROMPT_TIMEOUT_S or M.TIMEOUT_S
+        local answered = false
+        local handle = self:get(port, "/meeplemesh/status", timeout, function(r)
+            answered = true
+            request = nil
+            if not live then return end
+            if r.timeout and i == 1 and attempt < M.PROMPT_ATTEMPTS then
+                try(1, attempt + 1) -- same port again: TTS may still be showing its prompt
+                return
+            end
+            if i == 1 then
+                stop_notice()
+                waiting = r.timeout == true
+            end
             if r.error then
                 first_error = first_error or r.error
                 if M.looks_blocked(r.error) then blocked = true end
             elseif r.status == 200 then
                 local status, reason = M.parse_status(r.body)
                 if status then
-                    callback({ found = true, port = port, status = status })
+                    done({ found = true, port = port, status = status })
                     return
                 end
                 if reason == "incompatible" then incompatible = true end
             end
-            try(i + 1)
+            try(i + 1, 1)
         end)
+        if not answered then request = handle end -- a transport may answer at once
     end
-    try(1)
+    try(1, 1)
 end
 
 --- Ask the Connector to check a provider's key with the provider.

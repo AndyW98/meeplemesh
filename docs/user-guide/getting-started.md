@@ -41,11 +41,11 @@ The short version is below; the full steps are on [Install](install.md).
 5. Click **Save & Play**, then save the game.
 
 If it worked, host chat shows `[MeepleMesh] MeepleMesh <version> (stable) loaded`. A
-**MeepleMesh** button also appears at the top right, and only the host can see it.
+**MeepleMesh** button also appears at the top centre, below the menu bar, and only the host can see it.
 
 ## 2. Connect a model
 
-Click **MeepleMesh** (top right) to open the host settings panel. In **Connect a model**, choose a
+Click **MeepleMesh** (top centre, below the menu bar) to open the host settings panel. In **Connect a model**, choose a
 **Connection** mode. Each mode has its own detailed page.
 
 === "Local model (no key)"
@@ -107,8 +107,10 @@ move**. More: [Play tic-tac-toe against an AI](play-tictactoe.md).
 
 ## 5. Save, load and update
 
-- **Save as usual.** The board, seats and settings are saved; your API key never is. After a load,
-  press **Start AI** to continue.
+- **Save as usual.** The board, seats and settings are saved; your API key never is.
+  Settings are kept only when the game is saved: **Save & Play** in the scripting editor
+  reloads the last saved game, so save first. Host chat says after each load whether settings
+  were restored. After a load, press **Start AI** to continue.
 - **Updates:** the panel's **Updates** section checks GitHub for a newer release when the save
   loads (at most every 6 hours) or when you click **Check now**. Nothing is downloaded or installed for you. See [Updating](updating.md).
 

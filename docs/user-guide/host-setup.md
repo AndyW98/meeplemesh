@@ -17,7 +17,7 @@ then Save & Play. Developers: `make build`, then
 
 ## Open the panel
 
-Only the host sees the **MeepleMesh** button at the top right of the screen.
+Only the host sees the **MeepleMesh** button at the top centre of the screen, below the menu bar.
 Click it to open the settings panel; click **X** to close it. The panel's top
 line shows the installed version and release channel, for example
 `MeepleMesh 1.2.0 (stable)`.
@@ -60,7 +60,11 @@ you to allow it. A **shield icon** appears at the bottom left of the screen,
 next to the chat button: click it to open the **Network access** prompt. While
 you have not answered, the panel stays on "Testing connection..." and shows
 which address (host and port) to allow; the test finishes once you allow it. TTS's scripting API does not say whether that prompt
-is open, so the hint appears for every pending test (#58).
+is open, so the hint appears for every pending test (#58). TTS asks once per
+address and port. The **Setup guide** for the MeepleMesh Connector waits on
+the Connector's usual port (up to a minute) before it tries its other ports,
+and says *Waiting for Tabletop Simulator: click Allow in its network prompt*
+meanwhile, so one Allow is normally enough (#86, #87; not yet checked in TTS).
 
 A successful test does not start the AI: the game section then says
 **AI ready: press Start AI** (#57).
@@ -134,7 +138,7 @@ blocked) with screenshots in the PR, labelled as manual in-game checks.
 | # | Check | Expected | Result |
 | --- | --- | --- | --- |
 | M-UI-1 | Install the build in a new local save, Save & Play | Host chat: `[MeepleMesh] MeepleMesh <version> (<channel>) loaded`; no Lua errors | not yet run |
-| M-UI-2 | Host: MeepleMesh button, open and close the panel | Button top right; panel opens/closes; layout readable; version line correct | not yet run |
+| M-UI-2 | Host: MeepleMesh button, open and close the panel | Button top centre, below the menu bar; panel opens/closes; layout readable; version line correct | not yet run |
 | M-UI-3 | Second client seated at Red | Sees neither the button nor the panel, not even when the host has it open | not yet run (needs 2nd client) |
 | M-UI-4 | Host clicks Connection, Server, seat kind and budget buttons | Labels cycle; preset row only in local mode; Connector note only in Connector mode | not yet run |
 | M-UI-5 | Type a bad URL (`localhost:1234`) and clear the model | Red inline messages under both fields; bottom line says AI seats can't start once a seat is AI | not yet run |

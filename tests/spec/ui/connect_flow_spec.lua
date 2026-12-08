@@ -165,6 +165,49 @@ describe("sdk.ui.connect_flow (Connect a model)", function()
         assert.equal(n, #env.requests)
     end)
 
+    it("state: TTS network prompt open -> waiting for Allow, never \"not running\" (#87)", function()
+        panel:on_click(host, "mm_connect_open")
+        panel:on_click(host, "mm_flow_choose_cloud")
+        assert.equal("searching", flow.state)
+        -- MOCK: TTS holds the request while its prompt is open, so nothing answers.
+        env.wait:advance(client_mod.PROMPT_NOTICE_S)
+        assert.equal("waiting_permission", flow.state)
+        assert.equal("Waiting for Tabletop Simulator: click Allow in its network prompt.", values.mm_flow_status)
+        assert.truthy(values.mm_flow_next:find("connects to 127.0.0.1 (port 47326)", 1, true), values.mm_flow_next)
+        assert.truthy(values.mm_flow_next:find("shield icon", 1, true))
+        assert.equal(connect_flow.COLORS.warning, attr("mm_flow_status", "color"))
+        -- the whole probe times out (first port twice, then the others): still waiting
+        for _ = 1, client_mod.PROMPT_ATTEMPTS do env.wait:advance(client_mod.PROMPT_TIMEOUT_S) end
+        for _ = 1, 3 do env.wait:advance(client_mod.TIMEOUT_S) end
+        assert.equal("waiting_permission", flow.state)
+        assert.is_nil(values.mm_flow_status:find("not running", 1, true))
+        assert.equal("Waiting for Tabletop Simulator: click Allow in its network prompt.", values.mm_connect_summary)
+        -- keeps polling; once the host clicks Allow the Connector answers
+        env.wait:advance(connect_flow.POLL_S)
+        connector_at(47326, NO_KEY)
+        assert.equal("no_key", flow.state)
+    end)
+
+    it("state: the host allows during the first wait -> found on the default port only (#86)", function()
+        panel:on_click(host, "mm_connect_open")
+        panel:on_click(host, "mm_flow_choose_cloud")
+        env.wait:advance(client_mod.PROMPT_TIMEOUT_S + 5)
+        assert.equal("waiting_permission", flow.state)
+        connector_at(47326, NO_KEY)
+        assert.equal("no_key", flow.state)
+        for _, r in ipairs(env.requests) do assert.truthy(r.url:find(":47326/", 1, true), r.url) end
+    end)
+
+    it("state: refused on every port after the host allowed -> not running", function()
+        panel:on_click(host, "mm_connect_open")
+        panel:on_click(host, "mm_flow_choose_cloud")
+        env.wait:advance(client_mod.PROMPT_NOTICE_S)
+        assert.equal("waiting_permission", flow.state)
+        nobody_home() -- connection refused: nothing listens
+        assert.equal("not_running", flow.state)
+        assert.equal("The Connector is not running yet.", values.mm_flow_status)
+    end)
+
     it("state: TTS blocks localhost", function()
         panel:on_click(host, "mm_connect_open")
         panel:on_click(host, "mm_flow_choose_cloud")
@@ -379,6 +422,18 @@ describe("sdk.ui.connect_flow (Connect a model)", function()
         assert.is_false(flow.open)
         assert.truthy(values.mm_connect_summary:find("Keys saved for: OpenAI, OpenRouter", 1, true))
         assert.equal(0, #pending("/meeplemesh/check"))
+    end)
+
+    it("on load, a TTS prompt for the saved port reads as waiting, not as not running (#87)", function()
+        make({ schema = 1, mode = "connector", base_url = "http://127.0.0.1:47327/p/openai/v1" })
+        flow:refresh_on_load(panel)
+        env.wait:advance(client_mod.PROMPT_NOTICE_S)
+        assert.equal("Waiting for Tabletop Simulator: click Allow in its network prompt.", values.mm_connect_summary)
+        for _ = 1, client_mod.PROMPT_ATTEMPTS do env.wait:advance(client_mod.PROMPT_TIMEOUT_S) end
+        for _ = 1, 3 do env.wait:advance(client_mod.TIMEOUT_S) end
+        assert.equal("waiting_permission", flow.state)
+        assert.equal(47327, flow.waiting_port) -- the saved port was asked first
+        assert.equal("Waiting for Tabletop Simulator: click Allow in its network prompt.", values.mm_connect_summary)
     end)
 
     it("summary line tells the host what to do in Connector mode", function()

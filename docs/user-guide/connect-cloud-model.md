@@ -28,7 +28,7 @@ to the provider you chose.
 
 ## Step by step
 
-1. In Tabletop Simulator, click **MeepleMesh** (top right; only the host sees
+1. In Tabletop Simulator, click **MeepleMesh** (top centre, below the menu bar; only the host sees
    it). The **Connect a model** guide opens the first time. Later you can open
    it with **Setup guide** next to the Connection button.
 2. Click **Cloud provider (uses MeepleMesh Connector)**.
@@ -66,8 +66,13 @@ to the provider you chose.
    `http://127.0.0.1:`). Choose your provider, paste your API key, optionally
    type a default model and set limits, and click **Save**. The page then
    shows "Key saved"; the key is never shown again.
-6. **Go back to Tabletop Simulator.** The guide finds the Connector by itself
-   within a few seconds and says **Connected**. Pick a provider if you want.
+6. **Go back to Tabletop Simulator.** The first time, Tabletop Simulator asks
+   whether MeepleMesh may connect to `127.0.0.1` (port `47326`) and the guide
+   says *Waiting for Tabletop Simulator: click Allow in its network prompt.*
+   Click **Allow** in that prompt (if you don't see it, click the **shield
+   icon** at the bottom left of the screen, next to the chat button). The
+   guide waits for you, then finds the Connector by itself and says
+   **Connected**. Pick a provider if you want.
    To pick a model, click the **Model** button: a list of the provider's
    models opens, eight at a time. Type part of a name in the search box (for
    example `claude`, or `llama free` for models whose names hold both words)
@@ -120,7 +125,8 @@ The result must match the line for your file.
 
 | Message | What to do |
 | --- | --- |
-| *The Connector is not running yet.* | Do steps 3 and 4. The guide keeps checking. |
+| *Waiting for Tabletop Simulator: click Allow in its network prompt.* | Tabletop Simulator asks before a mod connects to an address on your computer. Allow the address and port the guide names (shield icon at the bottom left, next to chat, if the prompt is hidden). If there is nothing to allow, check that the Connector window is open. |
+| *The Connector is not running yet.* | Do steps 3 and 4. The guide keeps checking. This appears only when the connection was refused, so the Connector is really not there (or is on a port the guide cannot reach). |
 | *The Connector is running, but no API key is saved yet.* | Do step 5. If you closed the page, copy the "Connector page" address from the guide into your browser. |
 | *(Provider) rejected the API key saved in the Connector.* | Create or copy a fresh key on your provider's website and save it again on the Connector page. The guide notices by itself. |
 | *The Connector is running, but cannot reach (provider).* | Check your internet connection, firewall or antivirus. |

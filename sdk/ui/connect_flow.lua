@@ -101,10 +101,19 @@ M.NETWORK_HINT = "Still waiting? Tabletop Simulator may be asking for network ac
     .. "the bottom left of the screen and allow " .. client_mod.HOST .. " (port " .. client_mod.DEFAULT_PORT
     .. "). The check goes on once you answer."
 
+-- #86/#87: the probe's first port did not answer (TTS holds the request while
+-- its network-access prompt is open; Lua sees no callback until the timeout).
+-- That is shown as waiting for the host, never as "not running". "%p" = port.
+M.WAITING_STATUS = "Waiting for Tabletop Simulator: click Allow in its network prompt."
+M.WAITING_NEXT = "Tabletop Simulator asks before a mod connects to " .. client_mod.HOST .. " (port %p). "
+    .. "If you do not see the prompt, click the shield icon at the bottom left of the screen, next to chat. "
+    .. "Nothing to allow? Check that the Connector is running (steps 1 and 2 below)."
+
 -- state -> { level, status text, next step } ("%s" = provider label)
 M.STATES = {
     idle = { "info", "Not checked yet.", "Click Check again." },
     searching = { "info", "Looking for the MeepleMesh Connector on this computer...", M.NETWORK_HINT },
+    waiting_permission = { "warning", M.WAITING_STATUS, M.WAITING_NEXT },
     not_running = { "warning", "The Connector is not running yet.",
         "Follow steps 1 and 2 below. This panel checks again every few seconds." },
     tts_blocked = { "error", "Tabletop Simulator blocked the connection to the Connector on this computer.",
@@ -128,7 +137,7 @@ M.STATES = {
 }
 
 -- States that keep polling while the flow is open.
-local POLLING = { not_running = true, tts_blocked = true, incompatible = true, no_key = true,
+local POLLING = { waiting_permission = true, not_running = true, tts_blocked = true, incompatible = true, no_key = true,
     key_rejected = true, unreachable = true, provider_error = true, searching = true }
 
 local function bool(v) return v and "true" or "false" end
@@ -161,6 +170,7 @@ function M.new(opts)
     self.page = 1
     self.checked_for = nil
     self.message = nil
+    self.waiting_port = nil
     return self
 end
 
@@ -270,6 +280,27 @@ function Flow:after_check(ctrl, entry, result)
     end
 end
 
+--- State for a probe that found no Connector. "not_running" only when the
+-- first port answered (e.g. connection refused); a first port that only timed
+-- out means TTS is probably waiting for the host to allow it (#87).
+function Flow:not_found_state(found)
+    if found.blocked then return "tts_blocked" end
+    if found.incompatible then return "incompatible" end
+    if found.waiting then
+        self.waiting_port = found.port
+        return "waiting_permission"
+    end
+    return "not_running"
+end
+
+--- probe() notice: the first port has not answered for a few seconds.
+function Flow:on_probe_wait(ctrl, generation, port)
+    if generation ~= self.generation or self.state == "connected" then return end
+    self.waiting_port = port
+    self.state = "waiting_permission"
+    ctrl:render()
+end
+
 --- One detection round: find the Connector, then check the chosen provider's key.
 function Flow:poll(ctrl, fresh)
     self.generation = self.generation + 1
@@ -279,13 +310,7 @@ function Flow:poll(ctrl, fresh)
         if not found.found then
             self.status = nil
             self.checked_for = nil
-            if found.blocked then
-                self.state = "tts_blocked"
-            elseif found.incompatible then
-                self.state = "incompatible"
-            else
-                self.state = "not_running"
-            end
+            self.state = self:not_found_state(found)
             self:schedule(ctrl)
             ctrl:render()
             return
@@ -315,7 +340,7 @@ function Flow:poll(ctrl, fresh)
             self:schedule(ctrl)
             ctrl:render()
         end)
-    end)
+    end, function(port) self:on_probe_wait(ctrl, generation, port) end)
 end
 
 ---------------------------------------------------------------------------
@@ -366,7 +391,7 @@ function Flow:refresh_on_load(ctrl)
     self.client:probe(saved_port or self.port, function(found)
         if generation ~= self.generation then return end
         if not found.found then
-            self.state = found.blocked and "tts_blocked" or "not_running"
+            self.state = self:not_found_state(found)
             ctrl:render()
             return
         end
@@ -377,7 +402,7 @@ function Flow:refresh_on_load(ctrl)
         local entry = self:pick_provider()
         self.state = entry and "found" or "no_key"
         ctrl:render()
-    end)
+    end, function(port) self:on_probe_wait(ctrl, generation, port) end)
 end
 
 function Flow:dispose()
@@ -488,7 +513,8 @@ function Flow:state_texts()
     if not entry then return "info", "", "" end
     local label = self:provider_label(self.provider)
     local status = entry[2]:gsub("%%s", function() return label end)
-    local nxt = entry[3]
+    local port = tostring(self.waiting_port or self.port or client_mod.DEFAULT_PORT)
+    local nxt = entry[3]:gsub("%%p", function() return port end)
     if self.state == "provider_error" and self.message then nxt = self.message .. " " .. nxt end
     if self.state == "connected" then
         local version = self.status and self.status.version
@@ -506,6 +532,8 @@ function Flow:summary()
         for _, p in ipairs(self:configured()) do names[#names + 1] = p.label end
         if #names == 0 then return "Connector found, but no API key is saved yet. Open the setup guide.", "warning" end
         return "Connector found on this computer. Keys saved for: " .. table.concat(names, ", ") .. ".", "ok"
+    elseif self.state == "waiting_permission" then
+        return "Waiting for Tabletop Simulator: click Allow in its network prompt.", "warning"
     elseif self.state == "not_running" then
         return "The Connector is not running. Start it, or open the setup guide.", "warning"
     elseif self.state == "tts_blocked" then
