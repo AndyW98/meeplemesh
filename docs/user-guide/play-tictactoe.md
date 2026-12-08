@@ -14,7 +14,7 @@ have and players dispute illegal moves (in progress, see
 ## Before you start
 
 1. Install MeepleMesh in **your own local save** ([Install](install.md)).
-2. Open the **MeepleMesh** panel (top right, host only) and connect a model:
+2. Open the **MeepleMesh** panel (top centre, below the menu bar; host only) and connect a model:
    a local model server, or a cloud model through the MeepleMesh Connector
    ([Host setup](host-setup.md), [Connect a cloud model](connect-cloud-model.md)).
    **Test connection** should say *Connected*.

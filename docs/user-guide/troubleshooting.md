@@ -5,6 +5,8 @@
 
 | Symptom | Likely cause | Status |
 |---|---|---|
+| Setup guide says "Waiting for Tabletop Simulator: click Allow in its network prompt" | Tabletop Simulator holds the connection to the Connector until you allow it. Click **Allow** in the prompt (or the **shield icon** at the bottom left, next to chat) for the address and port the guide names. The guide asks the first port for up to a minute before it tries the Connector's other ports, so normally only one prompt appears. Nothing to allow? Check that the Connector is running. | implemented, mocked tests only (not yet checked in TTS, #86/#87) |
+| Setup guide says "The Connector is not running yet" | The connection was refused: the Connector is not running. Start it (setup steps 1 and 2); the guide checks again by itself. | implemented, mocked tests only (not yet checked in TTS) |
 | Panel stays on "Testing connection..." (or "Looking for the MeepleMesh Connector...") | Tabletop Simulator may be waiting for you to allow the address. Click the **shield icon** at the bottom left of the screen (next to chat) and allow the host and port the panel names; the test continues. | implemented; checked in TTS v20.0.2 beta for a loopback test (#58) |
 | Game section says "AI ready: press Start AI" after a successful connection test | The AI never starts by itself, also after loading a save. Press **Start AI**. | implemented; checked in TTS v20.0.2 beta (#57) |
 | Panel says "AI paused. ...AI move did not go through" after loading | A move failed before the save. Press **Start AI**: it asks the model for that move again. | implemented; checked in TTS v20.0.2 beta (#57) |

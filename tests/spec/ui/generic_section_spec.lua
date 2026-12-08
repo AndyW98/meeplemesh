@@ -30,7 +30,7 @@ describe("sdk/ui/generic_section", function()
                 found = 5 } end,
         }
         for _, n in ipairs({ "next_seat", "clear_turn", "toggle_ai", "retry", "continue_turn", "answer", "skip",
-            "object", "revert", "scan_buttons", "toggle_button", "next_button_page" }) do
+            "object", "revert", "scan_buttons", "toggle_button", "toggle_button_direct", "next_button_page" }) do
             controls[n] = rec(n, true)
         end
         section = section_mod.new({ game = controls })
@@ -52,9 +52,19 @@ describe("sdk/ui/generic_section", function()
         assert.equal("true", d.mm_gen_mv_revert_1.interactable)
         assert.equal("true", d.mm_gen_mv_object_2.interactable)
         assert.equal("Allowed", d.mm_gen_btn_allow_1.text)
+        assert.equal("true", d.mm_gen_btn_mode_1.active) -- #89: allowed rows get the mode switch
+        assert.equal("Ask a person", d.mm_gen_btn_mode_1.text)
         assert.equal("true", d.mm_gen_btn_more.active)
         assert.matches("5 buttons found, page 1 of 2", d.mm_gen_btn_info.value)
         assert.equal("false", d.mm_gen_error.active)
+    end)
+
+    it("labels a direct button and hides the switch on buttons that are not allowed (#89)", function()
+        controls.buttons = function() return { rows = { { text = "a: +1", allowed = true, direct = true },
+            { text = "b: #0", allowed = false } }, page = 1, pages = 1, found = 2 } end
+        local d = render()
+        assert.equal("AI presses", d.mm_gen_btn_mode_1.text)
+        assert.equal("false", d.mm_gen_btn_mode_2.active)
     end)
 
     it("hides itself when the status fails", function()
@@ -69,8 +79,9 @@ describe("sdk/ui/generic_section", function()
         section.on_click(nil, host, "mm_gen_q_skip_1")
         section.on_click(nil, host, "mm_gen_q_skip_2") -- no question in that row: nothing
         section.on_click(nil, host, "mm_gen_btn_allow_3")
-        assert.same({ { "object", "m1", "White" }, { "revert", "m2" }, { "skip", "Red" }, { "toggle_button", 3 } },
-            calls)
+        section.on_click(nil, host, "mm_gen_btn_mode_2")
+        assert.same({ { "object", "m1", "White" }, { "revert", "m2" }, { "skip", "Red" }, { "toggle_button", 3 },
+            { "toggle_button_direct", 2 } }, calls)
     end)
 
     it("submits a non-empty answer and forces the field to be emptied", function()
@@ -90,5 +101,20 @@ describe("sdk/ui/generic_section", function()
         assert.equal("Could not revert: unknown move", d.mm_gen_notice.value)
         section.on_click(nil, {}, "mm_gen_min")
         assert.equal("false", render().mm_gen_body.active)
+    end)
+
+    it("Hide shrinks the window to its title bar and Show restores the full height (#88)", function()
+        local d = render()
+        assert.equal("620", d.mm_gen_root.height)
+        assert.equal("Hide", d.mm_gen_min.text)
+        section.on_click(nil, {}, "mm_gen_min")
+        d = render()
+        assert.equal("50", d.mm_gen_root.height)
+        assert.equal("Show", d.mm_gen_min.text) -- title bar and Show button stay
+        assert.equal("true", d.mm_gen_root.active)
+        section.on_click(nil, {}, "mm_gen_min")
+        d = render()
+        assert.equal("620", d.mm_gen_root.height)
+        assert.equal("Hide", d.mm_gen_min.text)
     end)
 end)

@@ -24,7 +24,7 @@ names that are not in the audit are marked UNVERIFIED in `reader.lua` and
 | --- | --- |
 | `reader.lua` | Live objects -> plain records via an injected api (`objects`, `hand_colors`, `hand_objects`); every getter in a pcall; `live_api()` for real TTS |
 | `handles.lua` | Short stable handles (`soldier_3`, `unknown_token_4`) over `sdk/board/registry`; rebind on GUID change; serialize/restore; unnamed count |
-| `describe.lua` | One bounded description per object (name, description, tags, type, face-down, stack count, contents count, tint, optional label); location in words; bounded area listing |
+| `describe.lua` | One bounded description per object (name, description, tags, type, face-down, stack count, contents count, tint, optional label, buttons by `#index` with tooltip and function name for blank labels); location in words; bounded area listing |
 | `observe.lua` | One seat's view: public objects, own hand in full, other hands as counts, hidden zones left out, face-down objects and container contents hidden |
 | `actions.lua` | The generic action schema (`SCHEMA`, `VERBS`), the prompt help (`system_prompt()`) and the structural checks (`check`) |
 | `execute.lua` | A checked action as physical moves through an injected exec api, inside the suppression guard; revert snapshots; `live_exec()` for real TTS |
@@ -76,7 +76,7 @@ the handle from the observation.
 | `play` | `objects` (own hand), `target`, `face_down` | hand cards onto the table |
 | `take` | `source` (container), `count`, `target` (optional, default own hand) | out of a container |
 | `put` | `objects`, `target` (container) | into a container |
-| `press` | `target`, `button` (label or 0-based index) | a button the host allowed |
+| `press` | `target`, `button` (`#n` / 0-based index, label, tooltip or function name) | a button the host allowed: handed to a person by default, pressed directly only if the host marked it `direct` (#89) |
 | `pass`, `end_turn` | - | announced; nothing moves |
 | `ask` | `question`, `to` (`host` default / `players`) | the turn waits for an answer |
 
@@ -117,7 +117,7 @@ Construct with `sandbox.new(options)`:
 | `api` | reader api (required): `reader.live_api()` |
 | `exec` | exec api: `execute.live_exec()`. Without it only `pass`, `end_turn` and `ask` apply |
 | `guard` | the `sdk/board/suppress` guard **shared with `sdk/board/reconcile`**, so the AI's own moves are not taken for human moves. Default: a private guard on `Time.time` |
-| `allowed_buttons` | `{ [guid] = true \| { [label or index] = true } }` or `function(info) -> boolean`, info = `{ seat, guid, handle, index, label }`; default: no button allowed |
+| `allowed_buttons` | `{ [guid] = true \| "direct" \| { [label or index] = true \| "direct" } }` or `function(info) -> true \| "direct" \| false`, info = `{ seat, guid, handle, index, label, tooltip, click_function }`; `true` = hand-off (#89); default: no button allowed |
 | `on_announce` | `function(text, info)`: post `text` to chat. info = `{ seat, verb, move_id?, question_id?, audience = "all" \| "host" }`; verbs include `objection`, `accept` and `revert` for the dispute flow. Announcements never carry private names |
 | `on_question` | `function(q)` with q = `{ id, seat, question, to, decision_id }` (filtered text) |
 | `event_log` | optional `sdk/state/eventlog` |
@@ -128,10 +128,27 @@ Seat config for the queue: `schema = actions.SCHEMA`,
 `system_prompt = actions.system_prompt()` (the open system prompt plus
 `observation.GENERIC_ACTIONS_HELP`).
 
-Host-allowed buttons: `adapter.allow_button(guid, button_or_nil)`,
-`adapter.disallow_button(guid, button_or_nil)`, `adapter.allowed_buttons()`
-(list of `{ guid, button }`, `button` nil = every button of the object).
-Entries follow a GUID change through `adapter.on_state_change`.
+Host-allowed buttons: `adapter.allow_button(guid, button_or_nil, how)`
+(`how`: nil / `"handoff"` (default) or `"direct"`; allowing again changes the
+mode), `adapter.disallow_button(guid, button_or_nil)`,
+`adapter.button_mode(guid, button)` (`"handoff"`, `"direct"` or nil),
+`adapter.allowed_buttons()` (list of `{ guid, button, direct }`, `button` nil =
+every button of the object, `direct = true` for direct presses). Entries
+follow a GUID change through `adapter.on_state_change`.
+
+Press hand-offs (#89): there is no supported TTS API to press a button as a
+player colour (`Object.call` passes one table, so `function(obj, colour,
+alt)` gets no colour; a `getVar` route failed in MoonSharp after running part
+of the mod's function and is never used). A `press` of a hand-off button
+executes nothing: chat gets "Red asks someone to press the "X" button on
+<object> for Red." (`on_announce` verb `press_handoff`, audience `all`),
+`on_question` gets `{ id, seat, question, to = "players", kind = "press",
+decision_id }` and `apply` returns `false, adapter.PRESS_PENDING`, so the
+decision waits like an `ask`. `adapter.press_done(seat, colour)` (chat
+`!done`) or `adapter.answer(...)` confirms it, `adapter.skip_question(seat)`
+means "not pressed"; then `queue:retry(decision_id)`. The seat's next
+observation says which presses were handed off and whether a person
+confirmed them; MeepleMesh cannot observe the press itself.
 
 Objections (#9): `adapter.recent_moves()` lists the last 20 AI moves
 `{ id = "m3", seat, verb, text, state }` (`done`, `disputed`, `accepted`,
@@ -195,8 +212,9 @@ as vectors; `getObjects()` listing zones, and their type strings
 (`Scripting`, `Hidden`, ...); `Player[colour].getHandTransform(1)` and that an
 object moved there joins the hand; `takeObject` with `position`, `rotation`,
 `smooth` and `guid`, its return value and whether the GUID is valid at once;
-`putObject`; `getButtons()` entries with `click_function` and
-`function_owner`; and pressing a button through
-`function_owner.call(click_function, { obj, colour, false })` (the
-documented `call` passes one table, so a click function written as
-`(obj, colour, alt)` may not receive the colour).
+`putObject`; `getButtons()` entries with `click_function`, `function_owner`
+and `tooltip`; and pressing a button through
+`function_owner.call(click_function, { obj, colour, false })`. Seen in TTS
+(2026-12-07, #89): `call` passes one table, so a click function written as
+`(obj, colour, alt)` does not receive the colour. That is why presses are
+handed to a person unless the host marks a button `direct`.

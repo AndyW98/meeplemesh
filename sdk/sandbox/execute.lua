@@ -21,7 +21,7 @@
 --   exec.take(container_guid, dest)       -> new object's GUID; dest = { hand = seat } or { position, rotation }
 --   exec.put(container_guid, guid)        -> true
 --   exec.take_guid(container_guid, guid, dest) -> GUID (take one object back out, for revert)
---   exec.press(guid, index, seat)         -> true
+--   exec.press(guid, index, seat)         -> true  (direct presses only, #89)
 --
 -- Snapshot entries (the revert data of one move; plain data, GUIDs and
 -- coordinates only, never names):
@@ -314,6 +314,14 @@ function M.live_exec()
         local taken = c.takeObject(params)
         return taken and guid or nil
     end
+    -- Only for buttons the host marked "direct" (#89): the adapter hands
+    -- every other press to a person. The click function is called through
+    -- its owner's Object.call, which passes ONE table, so a handler written
+    -- as function(obj, colour, alt) receives that table as `obj` and no
+    -- colour (seen in TTS, 2026-12-07). There is no supported API to press
+    -- a button as a colour. Never use getVar to fetch and call the function
+    -- directly: in MoonSharp that failed after running part of the mod's
+    -- function, leaving the table half-changed.
     function exec.press(guid, index, seat)
         local o = obj(guid)
         if not o then return nil, "no object" end

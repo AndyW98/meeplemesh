@@ -37,7 +37,7 @@
   <InputField fontSize="13" textColor="#E6E9EF" colors="#0F1217|#141922|#141922|#1A1D23"/>
 </Defaults>
 
-<Button id="mm_toggle" visibility="Host" rectAlignment="UpperRight" offsetXY="-10 -60" width="120" height="30"
+<Button id="mm_toggle" visibility="Host" rectAlignment="UpperCenter" offsetXY="0 -110" width="120" height="30"
         class="mmPrimary" onClick="mmUiClick" tooltip="MeepleMesh host settings">MeepleMesh</Button>
 
 <!-- Generic game controls (#16, #66; sdk/ui/generic_section.lua). Only the controller
@@ -96,20 +96,24 @@
         <Button id="mm_gen_btn_more" active="false" preferredWidth="80" onClick="mmUiClick">More</Button>
       </HorizontalLayout>
       <HorizontalLayout id="mm_gen_btn_row_1" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="6">
-        <Text id="mm_gen_btn_text_1" class="mm" preferredWidth="400" fontSize="11" alignment="MiddleLeft"></Text>
-        <Button id="mm_gen_btn_allow_1" preferredWidth="100" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+        <Text id="mm_gen_btn_text_1" class="mm" preferredWidth="290" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_btn_allow_1" preferredWidth="90" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+        <Button id="mm_gen_btn_mode_1" active="false" preferredWidth="110" onClick="mmUiClick" tooltip="Ask a person: the AI asks someone to press it as its colour (safe default). AI presses: only for buttons that do not depend on who clicks">Ask a person</Button>
       </HorizontalLayout>
       <HorizontalLayout id="mm_gen_btn_row_2" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="6">
-        <Text id="mm_gen_btn_text_2" class="mm" preferredWidth="400" fontSize="11" alignment="MiddleLeft"></Text>
-        <Button id="mm_gen_btn_allow_2" preferredWidth="100" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+        <Text id="mm_gen_btn_text_2" class="mm" preferredWidth="290" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_btn_allow_2" preferredWidth="90" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+        <Button id="mm_gen_btn_mode_2" active="false" preferredWidth="110" onClick="mmUiClick" tooltip="Ask a person: the AI asks someone to press it as its colour (safe default). AI presses: only for buttons that do not depend on who clicks">Ask a person</Button>
       </HorizontalLayout>
       <HorizontalLayout id="mm_gen_btn_row_3" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="6">
-        <Text id="mm_gen_btn_text_3" class="mm" preferredWidth="400" fontSize="11" alignment="MiddleLeft"></Text>
-        <Button id="mm_gen_btn_allow_3" preferredWidth="100" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+        <Text id="mm_gen_btn_text_3" class="mm" preferredWidth="290" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_btn_allow_3" preferredWidth="90" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+        <Button id="mm_gen_btn_mode_3" active="false" preferredWidth="110" onClick="mmUiClick" tooltip="Ask a person: the AI asks someone to press it as its colour (safe default). AI presses: only for buttons that do not depend on who clicks">Ask a person</Button>
       </HorizontalLayout>
       <HorizontalLayout id="mm_gen_btn_row_4" active="false" preferredHeight="28" childForceExpandWidth="false" spacing="6">
-        <Text id="mm_gen_btn_text_4" class="mm" preferredWidth="400" fontSize="11" alignment="MiddleLeft"></Text>
-        <Button id="mm_gen_btn_allow_4" preferredWidth="100" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+        <Text id="mm_gen_btn_text_4" class="mm" preferredWidth="290" fontSize="11" alignment="MiddleLeft"></Text>
+        <Button id="mm_gen_btn_allow_4" preferredWidth="90" onClick="mmUiClick" tooltip="Allow or forbid the AI seats to press this button">Allow</Button>
+        <Button id="mm_gen_btn_mode_4" active="false" preferredWidth="110" onClick="mmUiClick" tooltip="Ask a person: the AI asks someone to press it as its colour (safe default). AI presses: only for buttons that do not depend on who clicks">Ask a person</Button>
       </HorizontalLayout>
     </VerticalLayout>
   </VerticalLayout>

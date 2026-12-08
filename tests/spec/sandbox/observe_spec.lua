@@ -45,7 +45,7 @@ describe("sdk/sandbox/observe", function()
         for _, s in ipairs(t.secrets.red_hand) do assert.is_true(has(text, s), s) end
         assert.is_true(has(text, t.secrets.red_area[1]))
         assert.is_true(has(text, "Soldier; tags: Unit, Infantry; figure; orange tint"))
-        assert.is_true(has(text, "Score Track; token; buttons: +1, -1"))
+        assert.is_true(has(text, "Score Track; token; buttons: #0 +1, #1 -1"))
         assert.is_true(has(text, "Shared Deck; deck; face down; deck of 3 cards"))
         assert.is_true(has(text, "Unit Bag; bag; holds 1 item"))
         assert.equal(2, #view.your_hand)
@@ -53,6 +53,33 @@ describe("sdk/sandbox/observe", function()
         for _, a in ipairs(view.areas) do locations[#locations + 1] = a.location end
         assert.same({ "held by Blue", "in Red Reserve", "in Region 1", "in Region 2", "on the table" },
             locations)
+    end)
+
+    it("shows button tooltips and click functions only where the seat may see the object (#90)", function()
+        local t = fake_table.new()
+        local function btn(tag)
+            return { { tooltip = "Tip" .. tag .. t.token, click_function = "fn" .. tag .. t.token } }
+        end
+        t.add({ guid = "p00001", type = "Board", name = "Public Board", buttons = btn("Public") })
+        t.add({ guid = "p00002", type = "Card", name = "Down", face_down = true, buttons = btn("FaceDown") })
+        t.add({ guid = "p00003", type = "Generic", name = "Vaulted", zones = { "Blue Vault" }, buttons = btn("Hidden") })
+        t.add({ guid = "p00004", type = "Generic", name = "Reserve", zones = { "Blue Reserve" }, buttons = btn("BlueArea") })
+        t.add({ guid = "p00005", type = "Card", name = "Blue Card", buttons = btn("BlueHand") })
+        t.add({ guid = "p00006", type = "Card", name = "Red Card", buttons = btn("RedHand") })
+        t.to_hand("p00005", "Blue")
+        t.to_hand("p00006", "Red")
+        local view = view_of(t, "Red")
+        local text = prompt(view, "Red")
+        assert.is_true(has(text, "#0 (no label; tooltip: TipPublic" .. t.token .. "; function: fnPublic" .. t.token .. ")"))
+        assert.is_true(has(text, "TipRedHand" .. t.token)) -- the seat's own hand: in full
+        for _, tag in ipairs({ "FaceDown", "Hidden", "BlueArea", "BlueHand" }) do
+            assert.is_false(has(text, "Tip" .. tag), tag)
+            assert.is_false(has(text, "fn" .. tag), tag)
+        end
+        -- Blue sees its own private area's buttons, never Red's hand
+        local blue = prompt((view_of(t, "Blue")), "Blue")
+        assert.is_true(has(blue, "TipBlueArea" .. t.token))
+        assert.is_false(has(blue, "TipRedHand"))
     end)
 
     it("never shows another seat's hand, face-down names, deck/bag contents or hidden zones", function()

@@ -35,13 +35,14 @@ def ipv6_available():
 
 class FakeTTS:
     def __init__(self, editor_port, global_script="", global_ui="<Panel/>", host="127.0.0.1",
-                 reply_to_get=True, reply_to_save=True, family=socket.AF_INET):
+                 reply_to_get=True, reply_to_save=True, family=socket.AF_INET, extra_states=()):
         self.host, self.family = host, family
         self.editor_port = editor_port
         self.states = [
             {"name": "Global", "guid": "-1", "script": global_script, "ui": global_ui},
             {"name": "Card", "guid": "abc123", "script": "-- card script", "ui": ""},
         ]
+        self.states.extend(extra_states)  # e.g. a controller block that already has a script
         self.reply_to_get, self.reply_to_save = reply_to_get, reply_to_save
         self.received = []
         self.server = socket.socket(family, socket.SOCK_STREAM)
@@ -264,6 +265,86 @@ class DeployFlowTest(unittest.TestCase):
                                     str(editor_port), "--timeout", "2"])
         self.assertEqual(0, code)
         self.assertEqual([0, 1], [m["messageID"] for m in fake.received])
+
+
+CONTROLLER = "-- MeepleMesh 1.2.3 (stable): controller script bundle.\nprint('c')\n"
+PLACEHOLDER = tts_deploy.PLACEHOLDER_SCRIPT
+
+
+class ControllerDeployTest(unittest.TestCase):
+    """Issue #92: Save & Play ignores objects without a script, so a fresh block must be primed."""
+
+    def run_deploy(self, extra, **kwargs):
+        editor_port = free_port()
+        lines = []
+        with FakeTTS(editor_port, extra_states=extra) as fake:
+            args = dict(tts_port=fake.port, listen_port=editor_port, timeout=2.0, settle=0.2, out=lines.append,
+                        controller=True)
+            args.update(kwargs)
+            try:
+                result = tts_deploy.deploy(CONTROLLER, **args)
+            except tts_deploy.DeployError as exc:
+                result = exc
+        return result, fake, lines
+
+    def block(self, script=PLACEHOLDER, guid="blk001"):
+        return {"name": "Block", "guid": guid, "script": script, "ui": ""}
+
+    def test_placeholder_block_gets_controller_script_and_nothing_else(self):
+        summary, fake, _ = self.run_deploy([self.block()])
+        self.assertTrue(summary["sent"])
+        save = fake.received[1]
+        self.assertEqual([{"guid": "blk001", "script": CONTROLLER, "ui": ""}], save["scriptStates"])
+        self.assertEqual("", fake.states[0]["script"])  # Global untouched
+        self.assertEqual([0, 1], [m["messageID"] for m in fake.received])
+
+    def test_fresh_block_absent_from_reply_prints_exact_instruction_and_sends_nothing(self):
+        result, fake, _ = self.run_deploy([])
+        self.assertIsInstance(result, tts_deploy.DeployError)
+        text = str(result)
+        self.assertIn("Scripting", text)
+        self.assertIn(PLACEHOLDER, text)
+        self.assertIn("Save & Play", text)
+        self.assertEqual([0], [m["messageID"] for m in fake.received])
+
+    def test_named_guid_missing_is_the_same_instruction(self):
+        result, fake, _ = self.run_deploy([self.block()], object_guid="nope99")
+        self.assertIsInstance(result, tts_deploy.DeployError)
+        self.assertIn("nope99", str(result))
+        self.assertIn(PLACEHOLDER, str(result))
+        self.assertEqual([0], [m["messageID"] for m in fake.received])
+
+    def test_foreign_object_script_is_protected(self):
+        result, fake, _ = self.run_deploy([self.block("function onLoad() end\n-- mine")], object_guid="blk001")
+        self.assertIsInstance(result, tts_deploy.DeployError)
+        self.assertIn("not written by MeepleMesh", str(result))
+        self.assertEqual([0], [m["messageID"] for m in fake.received])
+
+    def test_several_candidates_need_a_guid(self):
+        result, fake, _ = self.run_deploy([self.block(guid="a1"), self.block(guid="b2")])
+        self.assertIsInstance(result, tts_deploy.DeployError)
+        self.assertIn("--object-guid", str(result))
+        self.assertEqual([0], [m["messageID"] for m in fake.received])
+
+    def test_global_guid_is_refused_as_object_target(self):
+        for guid in ("-1", "a b", ""):
+            result, fake, _ = self.run_deploy([self.block()], object_guid=guid)
+            self.assertIsInstance(result, tts_deploy.DeployError, guid)
+            self.assertEqual([0], [m["messageID"] for m in fake.received])
+
+    def test_dry_run_sends_only_get_scripts(self):
+        summary, fake, _ = self.run_deploy([self.block()], dry_run=True)
+        self.assertFalse(summary["sent"])
+        self.assertEqual([0], [m["messageID"] for m in fake.received])
+
+    def test_cli_controller_flag(self):
+        editor_port = free_port()
+        with TempDir() as tmp, FakeTTS(editor_port, extra_states=[self.block()]) as fake:
+            path = write(tmp, "controller.lua", CONTROLLER)
+            code = tts_deploy.main(["--controller", "--bundle", path, "--tts-port", str(fake.port),
+                                    "--listen-port", str(editor_port), "--timeout", "2"])
+        self.assertEqual(0, code)
+        self.assertEqual("blk001", fake.received[1]["scriptStates"][0]["guid"])
 
 
 class DecodeStreamTest(unittest.TestCase):

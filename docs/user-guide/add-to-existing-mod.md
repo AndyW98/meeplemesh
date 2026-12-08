@@ -27,13 +27,29 @@ replaced.
    moves it by accident.
 3. Right-click it > **Scripting** > **Scripting Editor**. Paste the whole `controller.lua` from the
    ZIP into this object's script and click **Save & Play**. Do **not** paste anything into the
-   Global script or the Global UI.
+   Global script or the Global UI. Pasting in TTS's own editor is the supported way for a fresh block;
+   the external-editor deploy tool needs a placeholder first (see the developer steps below).
+   Whether the in-game editor accepts a block with no script yet is not checked (issue #92).
 4. Save the game (Games > Save & Load > Save).
+
+### Developers: deploying to a fresh block with the tool
+
+TTS's external editor ignores objects that have no script yet, so `make deploy-controller` cannot
+find a brand-new block. Prepare it once:
+
+1. In the block's **Scripting Editor** type the single line `-- MeepleMesh controller` and click
+   **Save & Play**.
+2. Run `make deploy-controller` (add `OBJECT_GUID=<guid>` if several objects carry a MeepleMesh
+   script). If the block is not found, the tool sends nothing and repeats these steps.
+3. Save the game (Games > Save & Load > Save).
+
+This was only run against a fake server; whether TTS lists the block after step 1 is to be checked
+in game (issue #92).
 
 ## Check it loaded
 
 - Host chat shows `[MeepleMesh] MeepleMesh <version> (stable) loaded`.
-- The host sees a **MeepleMesh** button at the top right, next to the mod's own buttons, which all
+- The host sees a **MeepleMesh** button at the top centre, below the menu bar, which all
   still work. Other players don't see the button.
 - If MeepleMesh could not read the mod's UI completely, it does not touch it: chat says
   "The host panel is shown on the controller object instead", and the panel appears on the
@@ -109,12 +125,37 @@ under **AI questions**:
 
 ### Mod buttons
 
-The AI may press a mod's buttons only if you allow them:
+The AI may use a mod's buttons only if you allow them:
 
 1. Press **Find buttons** under **Mod buttons the AI may press**. It lists the buttons on public
-   objects as `<object>: <button label>` (**More** shows the next page).
-2. Press **Allow** next to a button to let the AI seats press it; press **Allowed** to forbid it
+   objects as `<object>: #<number> <button label>` (**More** shows the next page). A button
+   without a label is shown with its tooltip and the name of the mod function it calls, for
+   example `#0 (no label; tooltip: Choose Alpha; function: pickAlpha)`, so the AI can tell blank
+   buttons apart.
+2. Press **Allow** next to a button to let the AI seats use it; press **Allowed** to forbid it
    again. Allowed buttons are saved with the game.
+
+**A person presses the button for the AI.** Tabletop Simulator has no way for a script to press a
+button *as* a player colour, and many mods check who pressed a button (for example to give a
+choice to that player). So when an AI seat wants an allowed button pressed, MeepleMesh does not
+press it. Instead chat says, for example:
+
+> Red asks someone to press the "Choose Alpha" button on Faction Board (faction_board_1) for Red.
+> The button may check who presses it: press it as Red if you can (the host can change to Red),
+> then type !done Red.
+
+The AI waits. Press the button (as the AI's colour if the button cares who presses it: the host
+can change to that colour, press, and change back), then type `!done Red` in chat (or just
+`!done` if only one AI waits). The host can also type a reply in the question's field in the
+MeepleMesh window, or press **Skip** if nobody presses it. The AI's next turn tells it whether
+the press was confirmed; MeepleMesh cannot see by itself whether a mod's button did anything.
+
+**Letting MeepleMesh press a button itself.** An allowed button shows a second switch, **Ask a
+person** (the default). Press it to change it to **AI presses**: then MeepleMesh presses that button
+itself when an AI seat chooses it, without asking anyone. Use this only for buttons that do not
+care who presses them (for example a shared "next round" or a dice roller); a button that gives a
+choice to the player who pressed it would not reach the AI's seat. Press **AI presses** again to
+go back to asking a person. (Not yet checked in TTS, #89.)
 
 ### Rulebook
 
@@ -132,3 +173,9 @@ match their question (or the word "turn"). Without a rulebook they play without 
 - If the mod's own UI looks wrong after adding the controller, load the save again **without
   saving**, delete the controller and tell us in an issue.
 - Use only one controller per save.
+- **Settings gone after a reload?** The controller keeps its seats, connection and model only in
+  the saved game. **Save & Play** in the scripting editor reloads the last saved game without
+  saving first (TTS behaviour), so settings changed since then are lost. Save the game
+  (Games > Save & Load > Save) after setting up. After each load, host chat says either
+  "Settings restored from this save" or "No saved MeepleMesh settings in this save". (Not yet
+  checked in TTS, #91.)

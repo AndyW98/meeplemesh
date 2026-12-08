@@ -12,6 +12,12 @@ and 1 only (never 3, Execute Lua Code), Global script only, existing Global UI
 kept, and it refuses to replace a non-empty Global script that a MeepleMesh
 build did not write (unless `--allow-replace`).
 
+Controller block: Save & Play ignores objects without a script (#92), so give
+a fresh block the one line `-- MeepleMesh controller` first (right-click >
+Scripting > Scripting Editor > Save & Play), then `make deploy-controller`
+(optionally `OBJECT_GUID=<guid>`). If the block is missing the tool says so
+and sends nothing.
+
 **Status: mocked.** Tested only against a fake local server
 (`tests/tools/test_deploy.py`); not yet run against real TTS (needs the
 owner's machine, audit probes P08/M7). Manual paste fallback and full steps:

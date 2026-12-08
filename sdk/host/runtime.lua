@@ -70,6 +70,28 @@ local function host_print(text)
     print(text)
 end
 
+-- The host-only line after "loaded" that says whether settings came back
+-- (#91). TTS calls onSave only when the game saves (manual save, auto-save,
+-- rewind checkpoints; audit SP-3); "Save & Play" in the scripting editor
+-- reloads without calling onSave (SP-6, documented only), so settings
+-- changed since the last saved game are lost there. Whether a rewind
+-- checkpoint survives Save & Play is UNVERIFIED (owner in-game check, #91).
+M.NOTICE_RESTORED = "[MeepleMesh] Settings restored from this save."
+M.NOTICE_DEFAULTS = "[MeepleMesh] No saved MeepleMesh settings in this save, so it starts with defaults. "
+    .. "Settings are kept when the game is saved (Games > Save & Load > Save). Save & Play in the "
+    .. "scripting editor reloads the last saved game without saving first, so changes made since are lost."
+
+--- The load notice, or nil. script_state: the text onLoad got; sections:
+-- what the saver read from it; newer: a newer MeepleMesh's save. A newer,
+-- corrupt or foreign save gets no notice here (the saver already explained
+-- it, or stays silent for a foreign script_state, as before).
+function M.load_notice(script_state, sections, newer)
+    if newer then return nil end
+    if type(sections) == "table" and next(sections) ~= nil then return M.NOTICE_RESTORED end
+    if script_state == nil or script_state == "" then return M.NOTICE_DEFAULTS end
+    return nil
+end
+
 --- Seconds for the suppression guard and the state's event log. Time.time is
 -- documented as seconds since load (unverified, P05); os.time() otherwise.
 function M.clock()
@@ -373,6 +395,8 @@ function Runtime:on_load(script_state)
     if self.updates then self.updates:dispose() end -- and the old update check
     local json = rawget(_G, "JSON")
     local sections = self.saver:load(script_state, json and json.decode)
+    local notice = M.load_notice(script_state, sections, self.saver:newer() ~= nil)
+    if notice then host_print(notice) end
     self:build_game(sections)
     local game = self.game
     local panel = host_panel.new({

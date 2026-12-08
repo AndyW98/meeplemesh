@@ -34,6 +34,15 @@ describe("sdk/sandbox/announce", function()
             assert.is_nil(set["Main Board"])
         end)
 
+        it("includes button words of non-public objects only (#90)", function()
+            local p = announce.private_strings({
+                { guid = "a", type = "Card", face_down = true, buttons = { { label = "Lbl", tooltip = "Tip secret",
+                    click_function = "fnSecret" } } },
+                { guid = "b", type = "Board", name = "Open", buttons = { { tooltip = "Public tip", click_function = "fnOpen" } } },
+            })
+            assert.same({ "Tip secret", "fnSecret", "Lbl" }, p)
+        end)
+
         it("skips strings shorter than MIN_PRIVATE", function()
             local p = announce.private_strings({ { guid = "a", type = "Card", name = "Ax", face_down = true } })
             assert.same({}, p)

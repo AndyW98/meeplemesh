@@ -9,8 +9,14 @@ D4). Safety rules, enforced in code:
   opened. The reply listener binds to the same loopback address.
 * Messages 0 (Get Lua Scripts) and 1 (Save & Play) only. Message 3 (Execute
   Lua Code) and every other ID are refused by `send_message` (decision D5).
-* Only the Global script (GUID "-1") is sent. Other objects are not listed,
+* Only one target is sent: the Global script (GUID "-1"), or with
+  --controller the MeepleMesh controller object. Other objects are not listed,
   so TTS leaves them untouched (EE-7).
+* Save & Play ignores an object that has no script yet (owner's in-game test,
+  issue #92; UNVERIFIED beyond that one observation), so a brand-new block is
+  absent from the reply to Get Lua Scripts. With --controller the tool then
+  stops and prints how to give the block a one-line placeholder script. It
+  never creates objects and never uses Execute Lua (D5).
 * The existing Global UI XML is sent back unchanged, because Save & Play
   deletes the UI of a listed object whose `ui` key is missing (EE-7).
 * The current Global script is fetched first. If it is non-empty and was not
@@ -45,6 +51,9 @@ TTS_PORT = 39999      # TTS listens here (EE-2)
 EDITOR_PORT = 39998   # we listen here for TTS's replies (EE-2)
 GLOBAL_GUID = "-1"    # SP-2
 BUNDLE_MARKER = "-- MeepleMesh "  # first line written by tools/build/bundle.py
+# One-line script the user pastes into a fresh block so TTS lists it (#92). It
+# starts with the bundle marker, so the replace guard treats it as ours.
+PLACEHOLDER_SCRIPT = "-- MeepleMesh controller"
 
 
 class DeployError(Exception):
@@ -214,6 +223,35 @@ def is_replaceable(script):
     return text == "" or text.startswith(BUNDLE_MARKER.strip()) or is_stock_script(text)
 
 
+def missing_controller_help():
+    return (
+        "no MeepleMesh controller object found: TTS only lists objects that already have a script, and "
+        "Save & Play ignores the rest (#92). Fix: in TTS right-click the block > Scripting > Scripting "
+        "Editor, type exactly the one line\n    %s\ninto it, click Save & Play (or save), then run this "
+        "again. For several controller-like objects, pass --object-guid." % PLACEHOLDER_SCRIPT)
+
+
+def find_controller(script_states, guid=None):
+    """Pick the controller object among the listed states (never Global).
+
+    With a GUID: that state, or a DeployError saying how to make it listed.
+    Without: the one object whose script starts with the MeepleMesh marker.
+    """
+    others = [st for st in script_states or [] if str(st.get("guid")) != GLOBAL_GUID]
+    if guid is not None:
+        for st in others:
+            if str(st.get("guid")) == guid:
+                return st
+        raise DeployError("object %s is not in the list TTS returned. %s" % (guid, missing_controller_help()))
+    ours = [st for st in others if (st.get("script") or "").lstrip().startswith(BUNDLE_MARKER.strip())]
+    if not ours:
+        raise DeployError(missing_controller_help())
+    if len(ours) > 1:
+        raise DeployError("several objects carry a MeepleMesh script (%s); pass --object-guid"
+                          % ", ".join(str(st.get("guid")) for st in ours))
+    return ours[0]
+
+
 def report_message(msg, out):
     mid = msg.get("messageID")
     if mid == 2:
@@ -227,7 +265,8 @@ def report_message(msg, out):
 
 
 def deploy(bundle_text, host="127.0.0.1", tts_port=TTS_PORT, listen_port=EDITOR_PORT, timeout=10.0,
-           allow_replace=False, dry_run=False, ui_override=None, settle=2.0, out=print):
+           allow_replace=False, dry_run=False, ui_override=None, settle=2.0, out=print,
+           controller=False, object_guid=None):
     """Run the deploy. Returns a dict summary. Raises DeployError on refusal."""
     check_host(host)
     if not bundle_text.startswith(BUNDLE_MARKER):
@@ -239,23 +278,32 @@ def deploy(bundle_text, host="127.0.0.1", tts_port=TTS_PORT, listen_port=EDITOR_
         reply = bridge.wait_for(1, on_other=lambda m: report_message(m, out))
         if reply is None:
             raise DeployError("no reply to Get Lua Scripts within %.0fs" % timeout)
-        current = find_global(reply.get("scriptStates"))
-        if current is None:
-            raise DeployError("TTS reply has no Global script state (guid -1)")
+        if object_guid is not None:
+            controller = True
+            if str(object_guid) == GLOBAL_GUID or not re.fullmatch(r"[0-9A-Za-z]{1,32}", str(object_guid)):
+                raise DeployError("--object-guid must be an object's GUID (letters and digits), not Global")
+        if controller:
+            current = find_controller(reply.get("scriptStates"), object_guid)
+            target_guid, what = str(current.get("guid")), "object %s" % current.get("guid")
+        else:
+            current = find_global(reply.get("scriptStates"))
+            if current is None:
+                raise DeployError("TTS reply has no Global script state (guid -1)")
+            target_guid, what = GLOBAL_GUID, "Global script"
         if not is_replaceable(current.get("script")) and not allow_replace:
             raise DeployError(
-                "the loaded game's Global script (%d chars) was not written by MeepleMesh. Refusing to "
+                "the loaded game's %s (%d chars) was not written by MeepleMesh. Refusing to "
                 "replace it. Load your own local dev save, or pass --allow-replace if this IS your dev "
-                "save." % len(current.get("script") or ""))
+                "save." % (what, len(current.get("script") or "")))
         ui = (current.get("ui") or "") if ui_override is None else ui_override
         summary = {"previous_script_chars": len(current.get("script") or ""), "ui_chars": len(ui),
                    "bundle_chars": len(bundle_text), "sent": False, "reloaded": False}
         if dry_run:
-            out("dry run: would replace Global script (%d -> %d chars), keep UI (%d chars)"
-                % (summary["previous_script_chars"], summary["bundle_chars"], summary["ui_chars"]))
+            out("dry run: would replace %s (%d -> %d chars), keep UI (%d chars)"
+                % (what, summary["previous_script_chars"], summary["bundle_chars"], summary["ui_chars"]))
             return summary
-        payload = {"messageID": 1, "scriptStates": [{"guid": GLOBAL_GUID, "script": bundle_text, "ui": ui}]}
-        out("sending Save & Play for Global only (messageID 1, %d chars)" % len(bundle_text))
+        payload = {"messageID": 1, "scriptStates": [{"guid": target_guid, "script": bundle_text, "ui": ui}]}
+        out("sending Save & Play for the %s only (messageID 1, %d chars)" % (what, len(bundle_text)))
         bridge.send_message(payload)
         summary["sent"] = True
         reloaded = bridge.wait_for(1, on_other=lambda m: report_message(m, out))
@@ -280,6 +328,10 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=10.0)
     parser.add_argument("--allow-replace", action="store_true",
                         help="replace a Global script not written by MeepleMesh (only in your own dev save)")
+    parser.add_argument("--controller", action="store_true",
+                        help="deploy to the MeepleMesh controller object (give it --bundle build/mod/controller.lua); "
+                             "the block needs a one-line placeholder script first, see the error text")
+    parser.add_argument("--object-guid", help="GUID of the controller object (implies --controller)")
     parser.add_argument("--dry-run", action="store_true", help="fetch and check only; send nothing")
     args = parser.parse_args(argv)
     try:
@@ -291,7 +343,8 @@ def main(argv=None):
             with open(args.ui, encoding="utf-8") as fh:
                 ui = fh.read()
         deploy(bundle_text, args.host, args.tts_port, args.listen_port, args.timeout,
-               args.allow_replace, args.dry_run, ui)
+               args.allow_replace, args.dry_run, ui,
+               controller=args.controller, object_guid=args.object_guid)
     except (DeployError, OSError) as exc:
         print("deploy error: %s" % exc, file=sys.stderr)
         return 1
