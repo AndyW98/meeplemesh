@@ -120,7 +120,7 @@ class BundleRunsTest(unittest.TestCase):
             build_repo(out, "3.1.4", "stable")
             result = self.run_bundle(os.path.join(out, "global.lua"), 'onLoad("")')
             self.assertEqual(0, result.returncode, result.stderr)
-            self.assertEqual("[MeepleMesh] MeepleMesh 3.1.4 (stable) loaded", result.stdout)
+            self.assertEqual("[MeepleMesh] MeepleMesh 3.1.4 (stable) loaded", result.stdout.split("\n")[0])  # then the #91 load notice
 
     def test_bundle_does_not_need_runtime_require(self):
         with TempDir() as out:

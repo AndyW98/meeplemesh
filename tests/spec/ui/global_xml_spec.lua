@@ -59,6 +59,15 @@ describe("mod/global.xml", function()
         end
     end)
 
+    it("puts the toggle top centre below the menu bar, clear of the player list (#85)", function()
+        assert.equal("UpperCenter", by_id.mm_toggle.attrs.rectAlignment)
+        assert.equal("0 -110", by_id.mm_toggle.attrs.offsetXY)
+    end)
+
+    it("generic window height in the XML matches the unfolded height in Lua (#88)", function()
+        assert.equal(tostring(generic_section.FULL_HEIGHT), by_id.mm_gen_root.attrs.height)
+    end)
+
     it("is host only: toggle and panel use visibility=Host, never Admin (audit D10)", function()
         assert.equal("Host", by_id.mm_toggle.attrs.visibility)
         assert.equal("Host", by_id.mm_panel.attrs.visibility)

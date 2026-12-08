@@ -28,7 +28,7 @@ to the provider you chose.
 
 ## Step by step
 
-1. In Tabletop Simulator, click **MeepleMesh** (top right; only the host sees
+1. In Tabletop Simulator, click **MeepleMesh** (top centre, below the menu bar; only the host sees
    it). The **Connect a model** guide opens the first time. Later you can open
    it with **Setup guide** next to the Connection button.
 2. Click **Cloud provider (uses MeepleMesh Connector)**.

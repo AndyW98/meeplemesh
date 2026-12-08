@@ -122,6 +122,12 @@ describe("mod/controller.lua (mocked TTS)", function()
         -- reload: the seat comes back, and the panel is replaced, not duplicated
         _G.onLoad(text)
         assert.equal(#mock_ui.mod_ui() + 1, #global_ui.list)
+        -- #91: the host is told the settings came back
+        local restored = false
+        for _, line in ipairs(env.printed) do
+            if line == require("sdk.host.runtime").NOTICE_RESTORED then restored = true end
+        end
+        assert.is_true(restored)
         local again = JSON.decode(_G.onSave())
         assert.equal("ai", again.sections.host_config.seats.Red.kind)
         assert.equal("my-model", again.sections.host_config.model)

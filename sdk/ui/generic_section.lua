@@ -34,6 +34,12 @@ M.PREFIX = "mm_gen_"
 M.QUESTION_ROWS = 2
 M.MOVE_ROWS = 3
 M.BUTTON_ROWS = 4
+-- Window heights. FULL_HEIGHT must equal the height of mm_gen_root in
+-- mod/global.xml (checked by a spec). FOLDED_HEIGHT holds just the title bar
+-- (28 row + 12 padding + margin). Whether TTS honours a runtime change of a
+-- Panel's height this way is UNVERIFIED (owner: in-game check, issue #88).
+M.FULL_HEIGHT = 620
+M.FOLDED_HEIGHT = 50
 
 M.IDS = {
     root = "mm_gen_root",
@@ -206,6 +212,7 @@ function M.new(opts)
         set(d, IDS.root, "active", "true")
         set(d, IDS.title, "value", "Generic game")
         set(d, IDS.body, "active", bool(not folded))
+        set(d, IDS.root, "height", tostring(folded and M.FOLDED_HEIGHT or M.FULL_HEIGHT))
         set(d, IDS.minimize, "text", folded and "Show" or "Hide")
         set(d, IDS.turn, "value", text(s.turn))
         set(d, IDS.ai_status, "value", text(s.ai))
