@@ -107,8 +107,10 @@ move**. More: [Play tic-tac-toe against an AI](play-tictactoe.md).
 
 ## 5. Save, load and update
 
-- **Save as usual.** The board, seats and settings are saved; your API key never is. After a load,
-  press **Start AI** to continue.
+- **Save as usual.** The board, seats and settings are saved; your API key never is.
+  Settings are kept only when the game is saved: **Save & Play** in the scripting editor
+  reloads the last saved game, so save first. Host chat says after each load whether settings
+  were restored. After a load, press **Start AI** to continue.
 - **Updates:** the panel's **Updates** section checks GitHub for a newer release when the save
   loads (at most every 6 hours) or when you click **Check now**. Nothing is downloaded or installed for you. See [Updating](updating.md).
 

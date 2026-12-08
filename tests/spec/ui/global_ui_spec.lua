@@ -61,11 +61,12 @@ describe("mod/global.lua host panel wiring", function()
         for _, h in ipairs(HANDLERS) do assert.is_function(_G[h], h) end
     end)
 
-    it("renders the panel on load, closed, with the version, and prints only the load line", function()
+    it("renders the panel on load, closed, with the version, and prints only the load lines", function()
         ui.players = { host, guest }
         load_global()
         onLoad("")
-        assert.same({ "[MeepleMesh] MeepleMesh 0.0.0-dev (dev) loaded" }, env.printed)
+        assert.same({ "[MeepleMesh] MeepleMesh 0.0.0-dev (dev) loaded",
+            require("sdk.host.runtime").NOTICE_DEFAULTS }, env.printed) -- #91
         assert.same({}, env.logged)
         assert.same({}, env.broadcast)
         assert.equal("false", ui.attributes.mm_panel.active)
