@@ -45,7 +45,7 @@ describe("sdk/sandbox/observe", function()
         for _, s in ipairs(t.secrets.red_hand) do assert.is_true(has(text, s), s) end
         assert.is_true(has(text, t.secrets.red_area[1]))
         assert.is_true(has(text, "Soldier; tags: Unit, Infantry; figure; orange tint"))
-        assert.is_true(has(text, "Score Track; token; buttons: +1, -1"))
+        assert.is_true(has(text, "Score Track; token; buttons: #0 +1, #1 -1"))
         assert.is_true(has(text, "Shared Deck; deck; face down; deck of 3 cards"))
         assert.is_true(has(text, "Unit Bag; bag; holds 1 item"))
         assert.equal(2, #view.your_hand)

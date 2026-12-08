@@ -16,8 +16,10 @@
 --   play     objects (cards in the seat's own hand) -> target, face_down (optional)
 --   take     source (a container), count, target (optional; default: own hand)
 --   put      objects -> target (a container)
---   press    target (an object), button (its label or 0-based index); only
---            buttons the host has allowed
+--   press    target (an object), button (its #index, label, tooltip or
+--            click-function name); only buttons the host has allowed. Unless
+--            the host marked the button "direct", a person is asked to press
+--            it (#89): the adapter hands the press off instead of executing it
 --   pass / end_turn
 --   ask      question (to "host" by default, or "players")
 --
@@ -64,7 +66,8 @@ M.SCHEMA = {
             description = "Rotation in degrees, clockwise seen from above (rotate)." },
         face_down = { type = "boolean", description = "Play the card face down (play)." },
         button = { type = { "string", "integer" },
-            description = "The button's label as listed, or its 0-based position (press)." },
+            description = "The button's #number as listed (e.g. 2 or \"#2\"), or its label, tooltip or "
+                .. "function name as listed (press)." },
         question = { type = "string", minLength = 1, maxLength = M.MAX_QUESTION,
             description = "A short question when the table or the rules are unclear (ask)." },
         to = { type = "string", enum = { "host", "players" },
@@ -74,10 +77,16 @@ M.SCHEMA = {
     additionalProperties = false,
 }
 
+-- How presses work (#89): MeepleMesh cannot press a button as a player
+-- colour, so most presses are handed to a person.
+M.PRESS_HELP = "Buttons are listed with a #number; name a button by that number (buttons without a "
+    .. "label too). Usually a person at the table presses the button for you, because a button may "
+    .. "check who pressed it: your turn then waits, and your notes say whether the press happened."
+
 --- The generic action help for the seat's system prompt: the open system
 -- prompt (sdk/security/observation) plus the action set in generic words.
 function M.system_prompt()
-    return security.DEFAULT_SYSTEM_PROMPT_OPEN .. " " .. security.GENERIC_ACTIONS_HELP
+    return security.DEFAULT_SYSTEM_PROMPT_OPEN .. " " .. security.GENERIC_ACTIONS_HELP .. " " .. M.PRESS_HELP
 end
 
 -- Context ------------------------------------------------------------------
@@ -208,33 +217,72 @@ local function count_of(params, container)
     return n
 end
 
-local function button_of(ctx, seat, r, handle, button)
-    local labels = type(r.buttons) == "table" and r.buttons or {}
-    local index, label
-    if type(button) == "number" then
-        if button % 1 ~= 0 or button < 0 or button >= #labels then
-            return nil, "button: no button " .. tostring(button) .. " on " .. handle
+-- The object's buttons as records (a plain label string, from older
+-- callers, counts as { label } at its position).
+local function buttons_list(r)
+    local out = {}
+    for i, b in ipairs(type(r.buttons) == "table" and r.buttons or {}) do
+        if type(b) == "string" then b = { label = b } end
+        if type(b) == "table" then
+            out[#out + 1] = { index = type(b.index) == "number" and b.index or (i - 1), label = b.label,
+                tooltip = b.tooltip, click_function = b.click_function }
         end
-        index, label = button, labels[button + 1]
+    end
+    return out
+end
+
+-- The one button whose `field` equals `value`; (nil, "ambiguous") if several.
+local function match_button(list, field, value)
+    local found
+    for _, b in ipairs(list) do
+        if b[field] ~= nil and b[field] == value then
+            if found then return nil, "ambiguous" end
+            found = b
+        end
+    end
+    return found
+end
+
+-- button: a 0-based index (number, or "#n"), else a label, a tooltip or a
+-- click-function name exactly as listed (#90). ctx.button_allowed(info)
+-- returns true (allowed; a person presses it, #89), "direct" (the AI may
+-- press it itself) or false.
+local function button_of(ctx, seat, r, handle, button)
+    local list = buttons_list(r)
+    local b
+    if type(button) == "string" then
+        local n = string.match(button, "^#(%d+)$")
+        if n then button = tonumber(n) end
+    end
+    if type(button) == "number" then
+        if button % 1 == 0 then
+            for _, x in ipairs(list) do
+                if x.index == button then b = x end
+            end
+        end
+        if not b then return nil, "button: no button " .. tostring(button) .. " on " .. handle end
     elseif type(button) == "string" then
-        for i, l in ipairs(labels) do
-            if l == button then
-                index, label = i - 1, l
+        for _, field in ipairs({ "label", "tooltip", "click_function" }) do
+            local found, why = match_button(list, field, button)
+            if why then return nil, "button: several buttons match that name on " .. handle .. "; use its #number" end
+            if found then
+                b = found
                 break
             end
         end
-        if not index then return nil, "button: no button with that label on " .. handle end
+        if not b then return nil, "button: no button with that label on " .. handle end
     else
-        return nil, "button: required for press (label or 0-based index)"
+        return nil, "button: required for press (its #number or label)"
     end
-    local allowed = false
+    local mode = false
     if type(ctx.button_allowed) == "function" then
         local ok, v = pcall(ctx.button_allowed, { seat = seat, guid = r.guid, handle = handle,
-            index = index, label = label })
-        allowed = ok and v == true
+            index = b.index, label = b.label, tooltip = b.tooltip, click_function = b.click_function })
+        mode = ok and (v == true or v == "direct" or v == "handoff") and v or false
     end
-    if not allowed then return nil, "button: the host has not allowed that button" end
-    return { index = index, label = label }
+    if not mode then return nil, "button: the host has not allowed that button" end
+    return { index = b.index, label = b.label, tooltip = b.tooltip, click_function = b.click_function,
+        direct = mode == "direct" }
 end
 
 --- Structural check of one action for `seat`. params: the decoded action

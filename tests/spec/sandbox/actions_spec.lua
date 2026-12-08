@@ -127,7 +127,7 @@ describe("sdk/sandbox/actions", function()
             local seen
             allowed = function(info) seen = info return info.label == "+1" end
             local p = ok("Red", { verb = "press", target = H("t00001"), button = "+1" })
-            assert.same({ index = 0, label = "+1" }, p.button)
+            assert.same({ index = 0, label = "+1", direct = false }, p.button)
             assert.same({ seat = "Red", guid = "t00001", handle = H("t00001"), index = 0, label = "+1" }, seen)
             ok("Red", { verb = "press", target = H("t00001"), button = 0 })
             bad("Red", { verb = "press", target = H("t00001"), button = 1 }, "not allowed")

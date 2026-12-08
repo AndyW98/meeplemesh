@@ -29,7 +29,7 @@ describe("sdk/sandbox/reader", function()
         assert.equal("Blue", r.h00004.hand_owner)
         assert.same({ "Blue Vault" }, r.v00001.hidden_zones)
         assert.same({}, r.v00001.zones)
-        assert.same({ "+1", "-1" }, r.t00001.buttons)
+        assert.same({ { index = 0, label = "+1" }, { index = 1, label = "-1" } }, r.t00001.buttons)
         assert.equal("Blue", r.x00001.held_by_color)
         assert.is_nil(r.u00001.name)
         assert.is_nil(r.u00002.name) -- whitespace-only names are no names

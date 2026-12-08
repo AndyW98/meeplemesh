@@ -23,8 +23,12 @@
 --     contents = { count, names = {..} } (containers only), tint = { r, g, b },
 --     position = { x, y, z }, rotation = { x, y, z }, held_by_color,
 --     zones = { names }, hidden_zones = { names }, hand_owner,
---     buttons = { labels }, locked }
+--     buttons = { { index, label, tooltip, click_function } }, locked }
 -- position/rotation are for later physical actions (#16), never for prompts.
+-- Buttons (#90): every button is kept, blank labels included (label nil),
+-- with its 0-based index, tooltip and click-function name (each at most
+-- max_text bytes), so buttons without a label can still be told apart.
+-- function_owner is never copied: records stay plain data.
 --
 -- TTS API names used here that are NOT in docs/developer/tts-api-audit.md
 -- are marked UNVERIFIED and need the owner's desktop probe:
@@ -146,6 +150,23 @@ local function zones_of(obj)
     return zones, hidden
 end
 
+-- Every button (blank labels too), in getButtons order. index: the entry's
+-- own `index` when it is a whole number, else its 0-based position.
+local function buttons_of(obj)
+    local pos = -1
+    return list_of(call(obj, "getButtons"), M.LIMITS.max_buttons, function(b)
+        pos = pos + 1
+        local index = tts_api.field(b, "index")
+        if type(index) ~= "number" or index % 1 ~= 0 or index < 0 then index = pos end
+        return {
+            index = index,
+            label = text(tts_api.field(b, "label")),
+            tooltip = text(tts_api.field(b, "tooltip")),
+            click_function = text(tts_api.field(b, "click_function")),
+        }
+    end)
+end
+
 --- Read one object into a record (plain data), or nil if it has no GUID.
 -- hand_owner: the colour whose hand holds it (from hand_objects), or nil.
 function M.record(obj, hand_owner)
@@ -167,9 +188,7 @@ function M.record(obj, hand_owner)
     local held = tts_api.field(obj, "held_by_color")
     if type(held) == "string" and held ~= "" then r.held_by_color = text(held) end
     r.zones, r.hidden_zones = zones_of(obj)
-    r.buttons = list_of(call(obj, "getButtons"), M.LIMITS.max_buttons, function(b)
-        return text(tts_api.field(b, "label"))
-    end)
+    r.buttons = buttons_of(obj)
     local locked = call(obj, "getLock")
     if type(locked) == "boolean" then r.locked = locked end
     return r

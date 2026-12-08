@@ -19,7 +19,7 @@ describe("sdk/sandbox/describe", function()
             position = { x = 12.34, y = 1.5, z = -3.21 }, buttons = { "Shuffle" },
         }, { label = "draw pile" })
         assert.equal('Shared Deck; "Draw from here"; tags: Cards, Main; deck; face down; deck of 12 cards; '
-            .. "red tint; label: draw pile; buttons: Shuffle", text)
+            .. "red tint; label: draw pile; buttons: #0 Shuffle", text)
         assert.is_nil(string.find(text, "12.34", 1, true))
         assert.is_nil(string.find(text, "abc123", 1, true))
         assert.is_nil(string.find(text, "Hidden A", 1, true)) -- contents names only on request
