@@ -217,5 +217,26 @@ describe("sdk/sandbox/execute", function()
             assert.is_nil((exec.press("a1", 3, "Red")))
             _G.getObjectFromGUID, _G.Global = nil, nil
         end)
+
+        it("presses only through function_owner.call, never a getVar route (#89)", function()
+            -- MOCK: getVar raises, as it did in MoonSharp after running part of the
+            -- mod's function; any use of it fails this test.
+            local owner_calls = {}
+            local owner = {
+                call = function(name, params) owner_calls[#owner_calls + 1] = { name, params } end,
+                getVar = function() error("getVar must not be used") end,
+            }
+            local o = { getButtons = function()
+                return { { index = 0, click_function = "pick", function_owner = owner } } end }
+            _G.getObjectFromGUID = function() return o end
+            _G.Global = { getVar = function() error("getVar must not be used") end,
+                call = function() error("the button's own owner must be used") end }
+            local exec = execute.live_exec()
+            assert.is_true(exec.press("a1", 0, "Red"))
+            assert.equal(1, #owner_calls)
+            assert.equal("pick", owner_calls[1][1])
+            assert.equal(o, owner_calls[1][2][1])
+            _G.getObjectFromGUID, _G.Global = nil, nil
+        end)
     end)
 end)

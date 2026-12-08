@@ -45,6 +45,7 @@ local reader = require("sdk.sandbox.reader")
 local actions = require("sdk.sandbox.actions")
 local execute = require("sdk.sandbox.execute")
 local observe_mod = require("sdk.sandbox.observe")
+local describe_mod = require("sdk.sandbox.describe")
 local suppress_mod = require("sdk.board.suppress")
 local adjudicate_mod = require("sdk.board.adjudicate")
 local state_mod = require("sdk.state.state")
@@ -99,6 +100,7 @@ end
 --   "!object"         -> { cmd = "object" }
 --   "!object 3" / "!object m3" -> { cmd = "object", move = "m3" }
 --   "!answer [Seat] text" -> { cmd = "answer", words = "..." }
+--   "!done [Seat]"        -> { cmd = "done", seat = "Seat" | nil }  (a handed-off press happened, #89)
 function M.parse_chat(message)
     if type(message) ~= "string" then return nil end
     local line = message:gsub("^%s+", ""):gsub("%s+$", "")
@@ -112,6 +114,10 @@ function M.parse_chat(message)
         return { cmd = "object", move = "m" .. n }
     elseif word == "answer" then
         return { cmd = "answer", words = rest }
+    elseif word == "done" then
+        local seat = rest:match("^(%a+)$")
+        if rest ~= "" and not seat then return { cmd = "done", bad = true } end
+        return { cmd = "done", seat = seat }
     end
     return nil
 end
@@ -163,6 +169,15 @@ function M.new(options)
         end
 
         local function on_question(q)
+            if q.kind == "press" then
+                -- #89: a press handed to a person. The button may check who
+                -- pressed it, so whoever presses should do it as that seat.
+                chat_all("The button may check who presses it: press it as " .. q.seat
+                    .. " if you can (the host can change to " .. q.seat .. "), then type !done " .. q.seat .. ".")
+                chat_host(q.seat .. "'s AI waits for a button press: when it is done, type !done " .. q.seat
+                    .. " or answer it in the MeepleMesh panel; Skip if nobody presses it.")
+                return
+            end
             last_question[q.seat] = q.question
             if q.to == "players" then
                 chat_all(q.seat .. "'s AI waits for an answer: type !answer " .. q.seat .. " <your answer>.")
@@ -368,6 +383,25 @@ function M.new(options)
                 end
                 local ok, why = object(move.id, colour)
                 if not ok then chat_to(colour, tostring(why)) end
+            elseif c.cmd == "done" then
+                local open = {}
+                for _, q in ipairs(adapter.pending_questions()) do
+                    if q.kind == "press" and (c.seat == nil or q.seat:lower() == c.seat:lower()) then
+                        open[#open + 1] = q
+                    end
+                end
+                if c.bad or #open ~= 1 then
+                    chat_to(colour, (not c.bad and #open == 0) and "No AI seat waits for a button press."
+                        or "Type !done <Seat> for the seat whose button you pressed.")
+                    return true
+                end
+                local ok, decision_or_why = adapter.press_done(open[1].seat, colour)
+                if ok then
+                    chat_all(colour .. " pressed the button for " .. open[1].seat .. ".")
+                    retry_decision(decision_or_why)
+                else
+                    chat_to(colour, "Could not confirm: " .. tostring(decision_or_why))
+                end
             elseif c.cmd == "answer" then
                 local open = {}
                 for _, q in ipairs(adapter.pending_questions()) do
@@ -411,6 +445,7 @@ function M.new(options)
         local function rules_topic(seat, _decision)
             if connector_port() == nil then return nil end -- no Connector, no rulebook
             local q = adapter.pending_question(seat)
+            if q and q.kind == "press" then q = nil end -- a hand-off is no rules topic
             local words = q and q.question or last_question[seat]
             if type(words) == "string" and words:find("%w") then return words end
             return "turn"
@@ -420,11 +455,10 @@ function M.new(options)
 
         -- Buttons ------------------------------------------------------------
 
-        local function is_allowed(guid, label)
-            for _, b in ipairs(adapter.allowed_buttons()) do
-                if b.guid == guid and (b.button == nil or b.button == label) then return true end
-            end
-            return false
+        -- A button row's key: its label, or its 0-based index when it has
+        -- no label (#90).
+        local function is_allowed(guid, key)
+            return adapter.button_mode(guid, key) ~= nil
         end
 
         local function scan_buttons()
@@ -435,8 +469,11 @@ function M.new(options)
             for _, r in ipairs(records) do
                 if type(r.buttons) == "table" and #r.buttons > 0 and public(r) then
                     local handle = adapter.handles:handle(r.guid) or r.guid
-                    for _, label in ipairs(r.buttons) do
-                        button_rows[#button_rows + 1] = { guid = r.guid, handle = handle, label = label }
+                    for i, b in ipairs(r.buttons) do
+                        if type(b) == "string" then b = { label = b, index = i - 1 } end
+                        button_rows[#button_rows + 1] = { guid = r.guid, handle = handle,
+                            key = b.label or b.index, label = "#" .. tostring(b.index) .. " "
+                            .. describe_mod.button_words(b) }
                     end
                 end
             end
@@ -525,7 +562,9 @@ function M.new(options)
                 for i = 1, generic_section.BUTTON_ROWS do
                     local b = button_at(i)
                     if b then
-                        rows[i] = { text = b.handle .. ": " .. b.label, allowed = is_allowed(b.guid, b.label) }
+                        local m = adapter.button_mode(b.guid, b.key)
+                        rows[i] = { text = b.handle .. ": " .. b.label, allowed = m ~= nil,
+                            direct = m == sandbox.DIRECT }
                     end
                 end
                 return { rows = rows, page = button_page, pages = pages(), found = buttons_found }
@@ -568,12 +607,24 @@ function M.new(options)
             toggle_button = function(row)
                 local b = button_at(row)
                 if not b then return nil, "No button in that row." end
-                if is_allowed(b.guid, b.label) then
-                    adapter.disallow_button(b.guid, b.label)
+                if is_allowed(b.guid, b.key) then
+                    adapter.disallow_button(b.guid, b.key)
                     return true
                 end
-                local ok, why = adapter.allow_button(b.guid, b.label)
+                local ok, why = adapter.allow_button(b.guid, b.key)
                 if not ok then return nil, "Could not allow: " .. tostring(why) end
+                return true
+            end,
+            -- #89: switch an allowed button between "a person presses it"
+            -- (default) and "the AI presses it directly". Not wired into the
+            -- panel yet (sdk/ui/generic_section.lua); rows carry `direct`.
+            toggle_button_direct = function(row)
+                local b = button_at(row)
+                if not b then return nil, "No button in that row." end
+                local m = adapter.button_mode(b.guid, b.key)
+                local ok, why = adapter.allow_button(b.guid, b.key,
+                    m == sandbox.DIRECT and sandbox.HANDOFF or sandbox.DIRECT)
+                if not ok then return nil, "Could not change: " .. tostring(why) end
                 return true
             end,
             next_button_page = function()

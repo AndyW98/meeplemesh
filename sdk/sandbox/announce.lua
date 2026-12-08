@@ -60,8 +60,9 @@ local function squash(s)
     return (string.gsub(string.lower(s), "[^%w\128-\255]", ""))
 end
 
---- Every seat-private string on the table: names, descriptions and tags of
--- objects that are not public, and every container entry name. Returns a
+--- Every seat-private string on the table: names, descriptions, tags and
+-- button words (label, tooltip, click function) of objects that are not
+-- public, and every container entry name. Returns a
 -- list of unique strings (at least MIN_PRIVATE bytes), longest first.
 function M.private_strings(records, private_areas)
     local set, out = {}, {}
@@ -78,6 +79,13 @@ function M.private_strings(records, private_areas)
                 add(r.name)
                 add(r.description)
                 for _, tag in ipairs(type(r.tags) == "table" and r.tags or {}) do add(tag) end
+                for _, b in ipairs(type(r.buttons) == "table" and r.buttons or {}) do
+                    if type(b) == "table" then
+                        add(b.label)
+                        add(b.tooltip)
+                        add(b.click_function)
+                    end
+                end
             end
             if type(r.contents) == "table" and type(r.contents.names) == "table" then
                 for _, n in ipairs(r.contents.names) do add(n) end
@@ -159,6 +167,21 @@ function M.label(r, handles, private_areas, seat)
     return h or name or ("a " .. noun)
 end
 
+--- Words naming a button in an announcement (#89, #90): its label, else
+-- its tooltip, else "#<index> (<click function>)"; only "#<index>" when the
+-- object is not public (its button words may be private). button: the
+-- plan's { index, label, tooltip, click_function }.
+function M.button(button, public)
+    if type(button) ~= "table" then return "?" end
+    local index = "#" .. tostring(button.index)
+    if not public then return index end
+    local label = clean(button.label, 40) or clean(button.tooltip, 40)
+    if label then return label end
+    local fn = clean(button.click_function, 30)
+    if fn then return index .. " (" .. fn .. ")" end
+    return index
+end
+
 local function list(labels)
     local n = #labels
     if n == 0 then return "nothing" end
@@ -213,6 +236,9 @@ function M.move(plan, words)
     elseif verb == "press" then
         return seat .. " pressed the \"" .. (clean(words.button, 40) or "?") .. "\" button on "
             .. (words.target or "an object") .. "."
+    elseif verb == "press_handoff" then
+        return seat .. " asks someone to press the \"" .. (clean(words.button, 40) or "?") .. "\" button on "
+            .. (words.target or "an object") .. " for " .. seat .. "."
     elseif verb == "pass" then
         return seat .. " passes."
     elseif verb == "end_turn" then

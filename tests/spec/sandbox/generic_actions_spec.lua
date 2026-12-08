@@ -185,19 +185,21 @@ describe("generic AI actions through the agent queue (#16)", function()
     end)
 
     describe("buttons", function()
-        it("only host-allowed buttons can be pressed", function()
+        it("only host-allowed buttons can be pressed; a direct one is pressed by MeepleMesh", function()
             setup()
             w.mock:queue(h.action_reply({ verb = "press", target = H("t00001"), button = "+1" }),
                 h.action_reply({ verb = "pass" }))
             w.queue:enqueue({ seat = "Red", kind = "turn" })
             assert.is_truthy(contains(w.prompt(2), "not allowed"))
             assert.same({}, t.presses)
-            assert.is_true(adapter.allow_button("t00001", "+1"))
+            -- #89: direct only when the host says so (the default is a hand-off, below)
+            assert.is_true(adapter.allow_button("t00001", "+1", "direct"))
             w.mock:queue(h.action_reply({ verb = "press", target = H("t00001"), button = "+1" }))
             w.queue:enqueue({ seat = "Red", kind = "turn" })
             assert.same({ { guid = "t00001", index = 0, seat = "Red" } }, t.presses)
             assert.equal("Red pressed the \"+1\" button on Score Track (" .. H("t00001") .. ").", announced[2].text)
-            assert.same({ { guid = "t00001", button = "+1" } }, adapter.allowed_buttons())
+            assert.same({ { guid = "t00001", button = "+1", direct = true } }, adapter.allowed_buttons())
+            assert.equal("direct", adapter.button_mode("t00001", "+1"))
             adapter.disallow_button("t00001", "+1")
             assert.same({}, adapter.allowed_buttons())
             assert.is_nil((adapter.allow_button("bad guid!", 0)))
@@ -214,6 +216,138 @@ describe("generic AI actions through the agent queue (#16)", function()
             setup({ allowed_buttons = function(info) return info.index == 0 end })
             assert.is_true(adapter.validate("Red", { params = { verb = "press", target = H("t00001"), button = 0 } }))
             assert.is_nil((sandbox.new({ api = t.api, allowed_buttons = "all" })))
+        end)
+    end)
+
+    describe("press hand-off (#89)", function()
+        -- A mod board whose buttons have no labels (#90), told apart by their
+        -- tooltips and click-function names.
+        local function add_board()
+            t.add({ guid = "f00001", type = "Board", name = "Faction Board", buttons = {
+                { tooltip = "Choose Alpha", click_function = "pickAlpha" },
+                { click_function = "pickBeta" },
+                { label = "Done" },
+            } })
+            adapter.observe("Red")
+        end
+
+        it("by default hands the press to a person: nothing is executed, chat names button, object, seat", function()
+            setup()
+            add_board()
+            assert.is_true(adapter.allow_button("f00001"))
+            assert.same({ { guid = "f00001" } }, adapter.allowed_buttons())
+            assert.equal("handoff", adapter.button_mode("f00001", 0))
+            w.mock:queue(h.action_reply({ verb = "press", target = H("f00001"), button = "Choose Alpha" }))
+            local id = w.queue:enqueue({ seat = "Red", kind = "turn" })
+            assert.same({}, t.presses)
+            assert.equal("awaiting_human", w.queue:decision_state(id))
+            assert.equal(1, w.mock:count())
+            assert.equal("Red asks someone to press the \"Choose Alpha\" button on Faction Board ("
+                .. H("f00001") .. ") for Red.", announced[1].text)
+            assert.equal("all", announced[1].info.audience)
+            assert.equal("press_handoff", announced[1].info.verb)
+            local q = adapter.pending_question("Red")
+            assert.equal("press", q.kind)
+            assert.equal("players", q.to)
+            assert.equal(id, q.decision_id)
+            assert.same(q, questions[1])
+            assert.same({}, adapter.recent_moves()) -- not an AI move: nothing to object to or revert
+            assert.equal(0, state:revision())
+            assert.is_truthy(contains(table.concat(adapter.observe("Red").notes, " "),
+                "not confirmed yet: it may not have happened"))
+            assert.is_nil(adapter.observe("Blue").notes[3]) -- only the seat's own notes
+            -- A person confirms it happened; the next prompt says so.
+            assert.same({ nil, "no press waiting" }, { adapter.press_done("Blue", "White") })
+            local ok, decision = adapter.press_done("Red", "White")
+            assert.is_true(ok)
+            assert.equal(id, decision)
+            assert.same({ nil, "no press waiting" }, { adapter.press_done("Red", "White") })
+            w.mock:queue(h.action_reply({ verb = "pass" }))
+            assert.is_true(w.queue:retry(decision))
+            -- (the prompt is JSON: the quotes around the button name are escaped)
+            assert.is_truthy(contains(w.prompt(2), "Choose Alpha\\\" button on Faction Board ("
+                .. H("f00001") .. ") for Red. Reply (White): done, it was pressed"))
+        end)
+
+        it("a skipped hand-off tells the AI it was not pressed", function()
+            setup()
+            add_board()
+            adapter.allow_button("f00001", 1)
+            w.mock:queue(h.action_reply({ verb = "press", target = H("f00001"), button = "#1" }))
+            local id = w.queue:enqueue({ seat = "Red", kind = "turn" })
+            assert.equal("Red asks someone to press the \"#1 (pickBeta)\" button on Faction Board ("
+                .. H("f00001") .. ") for Red.", announced[1].text)
+            assert.same({ true, id }, { adapter.skip_question("Red") })
+            w.mock:queue(h.action_reply({ verb = "pass" }))
+            w.queue:retry(id)
+            assert.is_truthy(contains(w.prompt(2), "Nobody confirmed it (the host skipped it): assume it was NOT pressed."))
+        end)
+
+        it("a direct button is pressed; mode survives save and restore; old saves default to hand-off", function()
+            setup()
+            add_board()
+            assert.is_true(adapter.allow_button("f00001", 2, "direct"))
+            assert.is_true(adapter.allow_button("f00001", 0))
+            assert.same({ nil, "how must be \"handoff\" or \"direct\"" }, { adapter.allow_button("f00001", 1, "x") })
+            w.mock:queue(h.action_reply({ verb = "press", target = H("f00001"), button = "Done" }))
+            w.queue:enqueue({ seat = "Red", kind = "turn" })
+            assert.same({ { guid = "f00001", index = 2, seat = "Red" } }, t.presses)
+            local data = JSON.decode(JSON.encode(adapter.serialize()))
+            local a2 = make_adapter()
+            assert.is_true(a2.restore(data))
+            assert.same({ { guid = "f00001", button = 0 }, { guid = "f00001", button = 2, direct = true } },
+                a2.allowed_buttons())
+            -- switching the mode of an allowed button
+            assert.is_true(a2.allow_button("f00001", 2, "handoff"))
+            assert.equal("handoff", a2.button_mode("f00001", 2))
+            data.allowed_buttons = { { guid = "f00001", button = 2 } } -- a 1.5.0 save: no mode
+            assert.is_true(a2.restore(data))
+            assert.equal("handoff", a2.button_mode("f00001", 2))
+            data.allowed_buttons = { { guid = "f00001", button = 2, direct = "yes" } }
+            assert.is_nil((a2.restore(data)))
+        end)
+
+        it("an open hand-off survives save and restore", function()
+            setup()
+            add_board()
+            adapter.allow_button("f00001")
+            adapter.apply({ id = "d1", actor = "Red", params = { verb = "press", target = H("f00001"), button = 0 } })
+            local a2 = make_adapter()
+            assert.is_true(a2.restore(JSON.decode(JSON.encode(adapter.serialize()))))
+            assert.same(adapter.pending_question("Red"), a2.pending_question("Red"))
+            assert.same({ true, "d1" }, { a2.press_done("Red", "Blue") })
+            local d = adapter.serialize()
+            d.questions[1].kind = "other"
+            assert.is_nil((adapter.restore(d)))
+        end)
+
+        it("host options: \"direct\" in the set or from the function", function()
+            setup({ allowed_buttons = { t00001 = { [0] = "direct", [1] = true } } })
+            adapter.apply({ actor = "Red", params = { verb = "press", target = H("t00001"), button = 0 } })
+            assert.equal(1, #t.presses)
+            assert.same({ false, sandbox.PRESS_PENDING },
+                { adapter.apply({ actor = "Red", params = { verb = "press", target = H("t00001"), button = 1 } }) })
+            assert.equal(1, #t.presses)
+            setup({ allowed_buttons = function(info) return info.index == 0 and "direct" or true end })
+            adapter.apply({ actor = "Red", params = { verb = "press", target = H("t00001"), button = 0 } })
+            assert.equal(1, #t.presses)
+            assert.same({ false, sandbox.PRESS_PENDING },
+                { adapter.apply({ actor = "Red", params = { verb = "press", target = H("t00001"), button = "-1" } }) })
+        end)
+
+        it("a hand-off on an object in the seat's own private area names no private button words", function()
+            setup()
+            t.add({ guid = "p00001", type = "Generic", name = t.secrets.red_area[1] .. " Box", zones = { "Red Reserve" },
+                buttons = { { tooltip = "Secret Tip " .. t.token, click_function = "secretFn" .. t.token } } })
+            adapter.observe("Red")
+            adapter.allow_button("p00001")
+            local handle = adapter.handles:handle("p00001")
+            adapter.apply({ actor = "Red", params = { verb = "press", target = handle, button = 0 } })
+            local text = announced[1].text .. JSON.encode(adapter.serialize()) .. adapter.pending_question("Red").question
+            assert.is_false(contains(text, "Secret Tip"))
+            assert.is_false(contains(text, "secretFn"))
+            assert.is_false(contains(text, t.secrets.red_area[1]))
+            assert.is_truthy(contains(announced[1].text, "\"#0\""))
         end)
     end)
 
@@ -320,7 +454,7 @@ describe("generic AI actions through the agent queue (#16)", function()
             adj:revert(assert(adapter.object("m1", "Blue")))
             assert.equal(3, t.get("d00001").getQuantity())
             assert.equal(2, #t.hands.Red)
-            adapter.allow_button("t00001")
+            adapter.allow_button("t00001", nil, "direct")
             w.mock:queue(h.action_reply({ verb = "press", target = H("t00001"), button = 1 }))
             w.queue:enqueue({ seat = "Red", kind = "turn" })
             local report = adapter.revert_move("m2")
@@ -394,7 +528,7 @@ describe("generic AI actions through the agent queue (#16)", function()
     describe("privacy sinks", function()
         it("no private name reaches announcements, the event log, the agent log, events or the save", function()
             setup()
-            adapter.allow_button("t00001")
+            adapter.allow_button("t00001", nil, "direct")
             local script = {
                 { verb = "draw", source = H("d00001"), count = 2 },
                 { verb = "play", objects = { H("h00001") }, target = "Region 1", face_down = true },

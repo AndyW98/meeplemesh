@@ -9,7 +9,8 @@
 --       active_seat = "Red",           -- optional; or a function() -> seat; set_active_seat() later
 --       private_areas = { ... },       -- optional, see sdk/sandbox/observe.lua (#61)
 --       labels = { [guid] = "..." },   -- optional extra labels (#61)
---       allowed_buttons = { [guid] = true | { [label or index] = true } } or function(info) -> bool,
+--       allowed_buttons = { [guid] = true | "direct" | { [label or index] = true | "direct" } }
+--                         or function(info) -> true | "direct" | false,   -- true = hand-off (#89)
 --       on_announce = function(text, info) ... post text to chat ... end,
 --       on_question = function(q) ... show the question to the host / players ... end,
 --       event_log = state:log(),       -- optional sdk/state/eventlog: one entry per AI move
@@ -36,6 +37,17 @@
 -- question and returns false, QUESTION_PENDING, so the agent queue hands the
 -- decision to a human (no new model call) until answer() or skip_question()
 -- and the host's queue:retry(decision_id).
+--
+-- Presses (#89): TTS has no supported API to press a button as a player
+-- colour (Object.call passes ONE table, so a click function
+-- `function(obj, colour, alt)` gets no colour), and a button may check who
+-- pressed it. So a press of an allowed button is HANDED to a person by
+-- default: nothing is executed, chat names the button, the object and the
+-- seat, the decision waits like an `ask` (kind "press") until a person
+-- confirms it (press_done, or answer) or the host skips it, and the seat's
+-- next observation says whether it happened. Only buttons the host marked
+-- "direct" (allow_button(guid, button, "direct")) are pressed by
+-- MeepleMesh itself, through execute.live_exec (never a getVar route).
 
 local reader = require("sdk.sandbox.reader")
 local handles_mod = require("sdk.sandbox.handles")
@@ -49,6 +61,9 @@ local tts_api = require("sdk.tts_api")
 local M = {}
 
 M.QUESTION_PENDING = "question pending"
+M.PRESS_PENDING = "press handed to a person"
+M.PRESS_KIND = "press"   -- kind of a pending "question" that is a hand-off (#89)
+M.PRESS_DONE = "done, it was pressed"
 M.NO_EXEC = "no table access configured"
 M.MAX_MOVES = 20        -- recent AI moves kept for objections (memory only)
 M.MAX_ANSWERS = 3       -- answered questions kept per seat (shown in notes)
@@ -82,6 +97,23 @@ local function valid_guid(s)
     return type(s) == "string" and #s >= 1 and #s <= 32 and string.find(s, "^%w+$") ~= nil
 end
 
+-- Button press modes (#89). TTS has no supported way to press a button as
+-- a player colour, so by default a press is HANDED to a person ("handoff");
+-- only buttons the host marked "direct" are pressed by MeepleMesh itself.
+M.HANDOFF = "handoff"
+M.DIRECT = "direct"
+
+-- true / "handoff" -> HANDOFF, "direct" -> DIRECT, else nil.
+local function mode_of(v)
+    if v == true or v == M.HANDOFF then return M.HANDOFF end
+    if v == M.DIRECT then return M.DIRECT end
+    return nil
+end
+
+local function valid_key(k)
+    return type(k) == "string" or (type(k) == "number" and k % 1 == 0 and k >= 0)
+end
+
 --- New generic adapter. options: api (reader api, required); everything
 -- else optional, see the header. Returns (adapter) or (nil, reason).
 function M.new(options)
@@ -106,16 +138,21 @@ function M.new(options)
     local exec = options.exec
     if exec ~= nil and type(exec) ~= "table" then return nil, "exec must be a table" end
     local allow_fn = options.allowed_buttons
-    local allowed = {} -- guid -> true (every button) | { [label or index] = true }
+    -- guid -> { all = mode|nil, keys = { [label or index] = mode } };
+    -- mode: HANDOFF (a person presses it, the default) or DIRECT (#89).
+    local allowed = {}
     if type(allow_fn) == "table" then
         for guid, v in pairs(allow_fn) do
-            if valid_guid(guid) and (v == true or type(v) == "table") then
-                if v == true then
-                    allowed[guid] = true
-                else
-                    allowed[guid] = {}
-                    for k, on in pairs(v) do if on == true then allowed[guid][k] = true end end
+            if valid_guid(guid) then
+                local entry = { keys = {} }
+                if mode_of(v) then
+                    entry.all = mode_of(v)
+                elseif type(v) == "table" then
+                    for k, on in pairs(v) do
+                        if mode_of(on) and valid_key(k) then entry.keys[k] = mode_of(on) end
+                    end
                 end
+                if entry.all or next(entry.keys) then allowed[guid] = entry end
             end
         end
         allow_fn = nil
@@ -155,12 +192,17 @@ function M.new(options)
 
     -- Buttons ------------------------------------------------------------
 
+    -- The press mode for a button (info: { guid, index, label, ... }), or
+    -- false. A per-button entry wins over the object's "every button" entry.
     local function button_allowed(info)
         local a = allowed[info.guid]
-        if a == true then return true end
-        if type(a) == "table" and (a[info.index] or (info.label ~= nil and a[info.label])) then return true end
+        if a then
+            local m = a.keys[info.index] or (info.label ~= nil and a.keys[info.label]) or a.all
+            if m then return m == M.DIRECT and M.DIRECT or true end
+        end
         if allow_fn then
             local ok, v = pcall(allow_fn, info)
+            if ok and v == M.DIRECT then return M.DIRECT end
             return ok and v == true
         end
         return false
@@ -169,49 +211,64 @@ function M.new(options)
     local function allowed_count()
         local n = 0
         for _, v in pairs(allowed) do
-            if v == true then n = n + 1 else for _ in pairs(v) do n = n + 1 end end
+            if v.all then n = n + 1 end
+            for _ in pairs(v.keys) do n = n + 1 end
         end
         return n
     end
 
     --- Host control: allow the AI seats to press a button. button: its label
     -- (string), its 0-based index (number), or nil for every button of the
-    -- object. Returns true or (nil, reason).
-    function adapter.allow_button(guid, button)
+    -- object. how (#89): nil or "handoff" (default: a person is asked to
+    -- press it) or "direct" (MeepleMesh presses it itself; only for buttons
+    -- that do not depend on who presses them). Allowing an allowed button
+    -- again changes its mode. Returns true or (nil, reason).
+    function adapter.allow_button(guid, button, how)
         if not valid_guid(guid) then return nil, "bad guid" end
-        if button ~= nil and type(button) ~= "string" and not (type(button) == "number" and button % 1 == 0
-            and button >= 0) then
+        if button ~= nil and not valid_key(button) then
             return nil, "button must be a label, a 0-based index or nil"
         end
-        if allowed_count() >= M.MAX_ALLOWED then return nil, "too many allowed buttons" end
-        if button == nil then
-            allowed[guid] = true
-        elseif allowed[guid] ~= true then
-            allowed[guid] = allowed[guid] or {}
-            allowed[guid][button] = true
-        end
+        local mode = how == nil and M.HANDOFF or mode_of(how)
+        if not mode or how == true then return nil, "how must be \"handoff\" or \"direct\"" end
+        local entry = allowed[guid]
+        local exists = entry and ((button == nil and entry.all) or (button ~= nil and entry.keys[button]))
+        if not exists and allowed_count() >= M.MAX_ALLOWED then return nil, "too many allowed buttons" end
+        entry = entry or { keys = {} }
+        if button == nil then entry.all = mode else entry.keys[button] = mode end
+        allowed[guid] = entry
         return true
     end
 
     --- Host control: withdraw a permission (button nil: every button of it).
     function adapter.disallow_button(guid, button)
-        if button == nil or allowed[guid] == true then
+        local entry = allowed[guid]
+        if not entry then return true end
+        if button == nil or entry.all then
             allowed[guid] = nil
-        elseif type(allowed[guid]) == "table" then
-            allowed[guid][button] = nil
-            if next(allowed[guid]) == nil then allowed[guid] = nil end
+        else
+            entry.keys[button] = nil
+            if next(entry.keys) == nil then allowed[guid] = nil end
         end
         return true
     end
 
-    --- NEW sorted list of { guid, button } (button nil = every button).
+    --- The press mode of an allowed button: "handoff", "direct", or nil when
+    -- it is not allowed (for the panel). button: label, index or nil.
+    function adapter.button_mode(guid, button)
+        local entry = allowed[guid]
+        if not entry then return nil end
+        if button ~= nil and entry.keys[button] then return entry.keys[button] end
+        return entry.all
+    end
+
+    --- NEW sorted list of { guid, button, direct } (button nil = every
+    -- button; direct = true when MeepleMesh presses it itself).
     function adapter.allowed_buttons()
         local out = {}
         for guid, v in pairs(allowed) do
-            if v == true then
-                out[#out + 1] = { guid = guid }
-            else
-                for b in pairs(v) do out[#out + 1] = { guid = guid, button = b } end
+            if v.all then out[#out + 1] = { guid = guid, direct = v.all == M.DIRECT or nil } end
+            for b, m in pairs(v.keys) do
+                out[#out + 1] = { guid = guid, button = b, direct = m == M.DIRECT or nil }
             end
         end
         table.sort(out, function(a, b)
@@ -252,7 +309,15 @@ function M.new(options)
         })
         if not view then error(err, 0) end
         for _, a in ipairs(answered[seat] or {}) do
-            if a.answer then
+            if a.kind == M.PRESS_KIND then
+                if a.answer then
+                    view.notes[#view.notes + 1] = "You asked a person to " .. a.question .. ". Reply ("
+                        .. a.from .. "): " .. a.answer
+                else
+                    view.notes[#view.notes + 1] = "You asked a person to " .. a.question
+                        .. ". Nobody confirmed it (the host skipped it): assume it was NOT pressed."
+                end
+            elseif a.answer then
                 view.notes[#view.notes + 1] = "You asked: " .. a.question .. " Answer (" .. a.from .. "): "
                     .. a.answer
             else
@@ -261,7 +326,10 @@ function M.new(options)
             end
         end
         local q = pending[seat]
-        if q then
+        if q and q.kind == M.PRESS_KIND then
+            view.notes[#view.notes + 1] = "You asked a person to " .. q.question
+                .. " (not confirmed yet: it may not have happened)"
+        elseif q then
             view.notes[#view.notes + 1] = "You asked: " .. q.question .. " (still waiting for an answer)"
         end
         return view
@@ -288,13 +356,21 @@ function M.new(options)
         local t = plan.target
         if t and t.kind == "object" then w.target = announce.label(t.record, handles, private_areas, plan.seat) end
         if plan.source then w.source = announce.label(plan.source, handles, private_areas, plan.seat) end
-        if plan.button then w.button = plan.button.label or ("#" .. plan.button.index) end
+        if plan.button then
+            local public = t and t.record and observe_mod.is_public(t.record, private_areas)
+            w.button = announce.button(plan.button, public)
+        end
         return w
     end
 
     local function remember_move(move)
         moves[#moves + 1] = move
         while #moves > M.MAX_MOVES do table.remove(moves, 1) end
+    end
+
+    local function copy_question(q)
+        return { id = q.id, seat = q.seat, question = q.question, to = q.to, decision_id = q.decision_id,
+            kind = q.kind }
     end
 
     local function ask(plan, envelope, records)
@@ -317,6 +393,28 @@ function M.new(options)
         return false, M.QUESTION_PENDING
     end
 
+    -- A press handed to a person (#89): nothing is executed. The hand-off is
+    -- recorded like a question (kind "press", to the players), announced in
+    -- chat, and the decision waits (no new model call) until a person
+    -- confirms it (press_done / answer) or the host skips it; the seat's next
+    -- observation says which.
+    local function handoff(plan, envelope)
+        local words = words_for(plan)
+        question_seq = question_seq + 1
+        local text = "press the \"" .. (clean_text(words.button, 40) or "?") .. "\" button on "
+            .. (words.target or "an object") .. " for " .. plan.seat
+        local q = { id = "q" .. question_seq, seat = plan.seat, question = text, to = "players",
+            kind = M.PRESS_KIND, decision_id = type(envelope.id) == "string" and envelope.id or nil }
+        pending[plan.seat] = q
+        local line = announce.move({ verb = "press_handoff", seat = plan.seat }, words)
+        log_event("ai_press_handoff", { actor = plan.seat, question = q.id })
+        emit_announce(line, { seat = plan.seat, verb = "press_handoff", question_id = q.id, audience = "all" })
+        if type(options.on_question) == "function" then
+            pcall(options.on_question, copy_question(q))
+        end
+        return false, M.PRESS_PENDING
+    end
+
     --- Carry out a queue envelope { id, actor, kind, expected_revision,
     -- idempotency_key, params } as physical moves. Returns true, or
     -- false plus a reason (nothing is left half-done on false).
@@ -330,6 +428,7 @@ function M.new(options)
             return false, why
         end
         if plan.verb == "ask" then return ask(plan, envelope, records) end
+        if plan.verb == "press" and not plan.button.direct then return handoff(plan, envelope) end
         local needs_table = plan.verb ~= "pass" and plan.verb ~= "end_turn"
         if needs_table and not exec then
             last_error = M.NO_EXEC
@@ -461,11 +560,9 @@ function M.new(options)
 
     -- Questions --------------------------------------------------------------------
 
-    local function copy_question(q)
-        return { id = q.id, seat = q.seat, question = q.question, to = q.to, decision_id = q.decision_id }
-    end
 
-    --- The seat's open question { id, seat, question, to, decision_id }, or nil.
+    --- The seat's open question { id, seat, question, to, decision_id, kind },
+    -- or nil. kind "press": a press handed to a person (#89); otherwise nil.
     function adapter.pending_question(seat)
         local q = pending[seat]
         return q and copy_question(q) or nil
@@ -484,7 +581,7 @@ function M.new(options)
         if not q then return nil, "no open question" end
         pending[seat] = nil
         local list = answered[seat] or {}
-        list[#list + 1] = { question = q.question, answer = answer, from = from }
+        list[#list + 1] = { question = q.question, answer = answer, from = from, kind = q.kind }
         while #list > M.MAX_ANSWERS do table.remove(list, 1) end
         answered[seat] = list
         return true, q.decision_id
@@ -499,6 +596,18 @@ function M.new(options)
         local who = valid_seat(from) and from or "host"
         local ok, d = close(seat, a, who)
         if ok then log_event("ai_question_answered", { actor = who, seat = seat }) end
+        return ok, d
+    end
+
+    --- A person confirms that the press handed off for `seat` happened
+    -- (chat "!done", #89). Returns (true, decision_id) - the caller then
+    -- calls queue:retry(decision_id) - or (nil, reason).
+    function adapter.press_done(seat, from)
+        local q = pending[seat]
+        if not q or q.kind ~= M.PRESS_KIND then return nil, "no press waiting" end
+        local who = valid_seat(from) and from or "host"
+        local ok, d = close(seat, M.PRESS_DONE, who)
+        if ok then log_event("ai_press_done", { actor = who, seat = seat }) end
         return ok, d
     end
 
@@ -531,7 +640,8 @@ function M.new(options)
         table.sort(seats)
         for _, seat in ipairs(seats) do
             for _, a in ipairs(answered[seat]) do
-                ans[#ans + 1] = { seat = seat, question = a.question, answer = a.answer, from = a.from }
+                ans[#ans + 1] = { seat = seat, question = a.question, answer = a.answer, from = a.from,
+                    kind = a.kind }
             end
         end
         return { version = 2, handles = handles:serialize(), questions = qs, answered = ans,
@@ -543,25 +653,30 @@ function M.new(options)
         for _, q in ipairs(type(data.questions) == "table" and data.questions or {}) do
             if type(q) ~= "table" or not valid_seat(q.seat) or type(q.id) ~= "string"
                 or type(q.question) ~= "string" or (q.to ~= "host" and q.to ~= "players")
-                or (q.decision_id ~= nil and type(q.decision_id) ~= "string") then
+                or (q.decision_id ~= nil and type(q.decision_id) ~= "string")
+                or (q.kind ~= nil and q.kind ~= M.PRESS_KIND) then
                 return nil, "invalid question"
             end
             qs[q.seat] = { id = q.id, seat = q.seat, question = clean_text(q.question, actions.MAX_QUESTION * 2)
-                or announce.WITHHELD, to = q.to, decision_id = q.decision_id }
+                or announce.WITHHELD, to = q.to, decision_id = q.decision_id, kind = q.kind }
         end
         for _, a in ipairs(type(data.answered) == "table" and data.answered or {}) do
             if type(a) ~= "table" or not valid_seat(a.seat) or type(a.question) ~= "string"
-                or (a.answer ~= nil and type(a.answer) ~= "string") or not valid_seat(a.from) then
+                or (a.answer ~= nil and type(a.answer) ~= "string") or not valid_seat(a.from)
+                or (a.kind ~= nil and a.kind ~= M.PRESS_KIND) then
                 return nil, "invalid answer"
             end
             local list = ans[a.seat] or {}
             list[#list + 1] = { question = a.question, answer = a.answer and clean_text(a.answer, M.MAX_ANSWER),
-                from = a.from }
+                from = a.from, kind = a.kind }
             while #list > M.MAX_ANSWERS do table.remove(list, 1) end
             ans[a.seat] = list
         end
         for _, b in ipairs(type(data.allowed_buttons) == "table" and data.allowed_buttons or {}) do
-            if type(b) ~= "table" or not valid_guid(b.guid) then return nil, "invalid allowed button" end
+            if type(b) ~= "table" or not valid_guid(b.guid) or (b.button ~= nil and not valid_key(b.button))
+                or (b.direct ~= nil and type(b.direct) ~= "boolean") then
+                return nil, "invalid allowed button"
+            end
             allow[#allow + 1] = b
         end
         return qs, ans, allow
@@ -585,7 +700,7 @@ function M.new(options)
         adapter.handles = h
         pending, answered = qs, ans
         allowed = {}
-        for _, b in ipairs(allow) do adapter.allow_button(b.guid, b.button) end
+        for _, b in ipairs(allow) do adapter.allow_button(b.guid, b.button, b.direct and M.DIRECT or M.HANDOFF) end
         if data.version == 2 then
             if type(data.question_seq) == "number" and data.question_seq >= 0 then question_seq = data.question_seq end
             if type(data.move_seq) == "number" and data.move_seq >= 0 then move_seq = data.move_seq end

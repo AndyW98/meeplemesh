@@ -125,12 +125,35 @@ under **AI questions**:
 
 ### Mod buttons
 
-The AI may press a mod's buttons only if you allow them:
+The AI may use a mod's buttons only if you allow them:
 
 1. Press **Find buttons** under **Mod buttons the AI may press**. It lists the buttons on public
-   objects as `<object>: <button label>` (**More** shows the next page).
-2. Press **Allow** next to a button to let the AI seats press it; press **Allowed** to forbid it
+   objects as `<object>: #<number> <button label>` (**More** shows the next page). A button
+   without a label is shown with its tooltip and the name of the mod function it calls, for
+   example `#0 (no label; tooltip: Choose Alpha; function: pickAlpha)`, so the AI can tell blank
+   buttons apart.
+2. Press **Allow** next to a button to let the AI seats use it; press **Allowed** to forbid it
    again. Allowed buttons are saved with the game.
+
+**A person presses the button for the AI.** Tabletop Simulator has no way for a script to press a
+button *as* a player colour, and many mods check who pressed a button (for example to give a
+choice to that player). So when an AI seat wants an allowed button pressed, MeepleMesh does not
+press it. Instead chat says, for example:
+
+> Red asks someone to press the "Choose Alpha" button on Faction Board (faction_board_1) for Red.
+> The button may check who presses it: press it as Red if you can (the host can change to Red),
+> then type !done Red.
+
+The AI waits. Press the button (as the AI's colour if the button cares who presses it: the host
+can change to that colour, press, and change back), then type `!done Red` in chat (or just
+`!done` if only one AI waits). The host can also type a reply in the question's field in the
+MeepleMesh window, or press **Skip** if nobody presses it. The AI's next turn tells it whether
+the press was confirmed; MeepleMesh cannot see by itself whether a mod's button did anything.
+
+Limitation: buttons that do not care who presses them could be pressed by MeepleMesh itself
+("direct" presses), but the window has no switch for that yet; every allowed button is handed to
+a person. This is slower, but it never leaves a mod's script half-run or applies a choice to the
+wrong player.
 
 ### Rulebook
 

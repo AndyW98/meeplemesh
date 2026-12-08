@@ -122,12 +122,41 @@ describe("sdk/sandbox/actions", function()
             bad("Red", { verb = "put", objects = { H("w00001") } }, "target")
         end)
 
+        it("press: a blank button by #number, tooltip or function name; direct only when allowed so (#89, #90)",
+            function()
+            t.add({ guid = "f00001", type = "Board", name = "Faction Board", buttons = {
+                { tooltip = "Choose Alpha", click_function = "pickAlpha" },
+                { click_function = "pickBeta" },
+                { click_function = "pickBeta" },
+                { label = "Done" },
+            } })
+            build()
+            local seen = {}
+            allowed = function(info)
+                seen[#seen + 1] = info
+                return info.index == 3 and "direct" or true
+            end
+            local p = ok("Red", { verb = "press", target = H("f00001"), button = "Choose Alpha" })
+            assert.same({ index = 0, tooltip = "Choose Alpha", click_function = "pickAlpha", direct = false }, p.button)
+            assert.same({ seat = "Red", guid = "f00001", handle = H("f00001"), index = 0, tooltip = "Choose Alpha",
+                click_function = "pickAlpha" }, seen[1])
+            assert.equal(0, ok("Red", { verb = "press", target = H("f00001"), button = "pickAlpha" }).button.index)
+            assert.equal(1, ok("Red", { verb = "press", target = H("f00001"), button = "#1" }).button.index)
+            assert.equal(2, ok("Red", { verb = "press", target = H("f00001"), button = 2 }).button.index)
+            bad("Red", { verb = "press", target = H("f00001"), button = "pickBeta" }, "several buttons")
+            bad("Red", { verb = "press", target = H("f00001"), button = "#9" }, "no button 9")
+            bad("Red", { verb = "press", target = H("f00001"), button = "" }, "button")
+            assert.is_true(ok("Red", { verb = "press", target = H("f00001"), button = "Done" }).button.direct)
+            allowed = function() return "yes" end -- anything but true / "direct" / "handoff" is a no
+            bad("Red", { verb = "press", target = H("f00001"), button = 0 }, "not allowed")
+        end)
+
         it("press: only a button the host allowed, by label or index", function()
             bad("Red", { verb = "press", target = H("t00001"), button = "+1" }, "not allowed")
             local seen
             allowed = function(info) seen = info return info.label == "+1" end
             local p = ok("Red", { verb = "press", target = H("t00001"), button = "+1" })
-            assert.same({ index = 0, label = "+1" }, p.button)
+            assert.same({ index = 0, label = "+1", direct = false }, p.button)
             assert.same({ seat = "Red", guid = "t00001", handle = H("t00001"), index = 0, label = "+1" }, seen)
             ok("Red", { verb = "press", target = H("t00001"), button = 0 })
             bad("Red", { verb = "press", target = H("t00001"), button = 1 }, "not allowed")

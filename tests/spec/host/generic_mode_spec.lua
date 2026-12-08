@@ -328,7 +328,7 @@ describe("sdk/host/generic_mode in the runtime (mocked end to end)", function()
         assert.matches("Find buttons", set_ui.mm_gen_btn_info.value)
         click("mm_gen_btn_scan")
         assert.matches("2 buttons found", set_ui.mm_gen_btn_info.value)
-        assert.matches("score_track_%d+: %+1", set_ui.mm_gen_btn_text_1.value)
+        assert.matches("score_track_%d+: #0 %+1", set_ui.mm_gen_btn_text_1.value)
         local track = H("t00001")
         assert.equal("Allow", set_ui.mm_gen_btn_allow_1.text)
         -- not allowed: the queue sends it back to the model as feedback, no press
@@ -339,14 +339,54 @@ describe("sdk/host/generic_mode in the runtime (mocked end to end)", function()
         assert.equal("Blue", g.active_seat())
         click("mm_gen_btn_allow_1")
         assert.equal("Allowed", set_ui.mm_gen_btn_allow_1.text)
+        -- #89: allowed means "a person presses it" by default: nothing is executed
+        mock:queue(reply({ verb = "press", target = track, button = "+1" }))
+        while g.active_seat() ~= "Red" do click("mm_gen_next") end -- the AI runs: Red acts at once
+        assert.equal(0, #fake.presses)
+        assert.equal(3, #mock.requests)
+        local chat = public_chat()
+        assert.truthy(chat:find("Red asks someone to press the \"+1\" button on Score Track (" .. track
+            .. ") for Red.", 1, true))
+        assert.truthy(chat:find("press it as Red if you can", 1, true))
+        assert.truthy(chat:find("type !done Red", 1, true))
+        assert.matches("press the \"%+1\" button", set_ui.mm_gen_q_text_1.value) -- in the panel's questions
+        -- A spectator cannot confirm; a player can, and the AI gets the result.
+        rt:on_chat("!done Red", tts_ui.player("Grey", "Spectator", false))
+        assert.equal(3, #mock.requests)
+        rt:on_chat("!done Blue", guest)
+        assert.matches("No AI seat waits", env.broadcast[#env.broadcast].message)
+        mock:queue(reply({ verb = "end_turn" }))
+        rt:on_chat("!done", guest)
+        assert.equal(4, #mock.requests)
+        assert.truthy(public_chat():find("Blue pressed the button for Red.", 1, true))
+        assert.truthy(tostring(mock.requests[4].body):find("done, it was pressed", 1, true))
+        assert.equal("Blue", g.active_seat())
+        -- The host may let the AI press a button directly (only for buttons that do
+        -- not check who pressed them); the panel control is toggle_button_direct.
+        assert.is_true(g.controls.toggle_button_direct(1))
+        assert.is_true(g.controls.buttons().rows[1].direct)
         mock:queue(reply({ verb = "press", target = track, button = "+1" }))
         mock:queue(reply({ verb = "end_turn" }))
-        while g.active_seat() ~= "Red" do click("mm_gen_next") end -- the AI runs: Red acts at once
+        while g.active_seat() ~= "Red" do click("mm_gen_next") end
         assert.equal(1, #fake.presses)
         assert.same({ guid = "t00001", index = 0, seat = "Red" }, fake.presses[1])
         assert.matches("pressed the \"%+1\" button", public_chat())
+        assert.is_true(g.controls.toggle_button_direct(1))
+        assert.is_false(g.controls.buttons().rows[1].direct)
         click("mm_gen_btn_allow_1") -- withdraw
         assert.equal("Allow", set_ui.mm_gen_btn_allow_1.text)
+    end)
+
+    it("lists blank-label buttons by #index with tooltip and function, keyed by index (#90)", function()
+        fake.add({ guid = "f00001", type = "Board", name = "Faction Board", buttons = {
+            { tooltip = "Choose Alpha", click_function = "pickAlpha" }, { click_function = "pickBeta" } } })
+        start()
+        click("mm_gen_btn_scan")
+        assert.matches("4 buttons found", set_ui.mm_gen_btn_info.value)
+        assert.matches("^faction_board_%d+: #0 %(no label; tooltip: Choose Alpha; function: pickAlpha%)$",
+            set_ui.mm_gen_btn_text_1.value)
+        click("mm_gen_btn_allow_2")
+        assert.same({ { guid = "f00001", button = 1 } }, rt:current_game().adapter.allowed_buttons())
     end)
 
     describe("rulebook excerpts (#9, #15)", function()
@@ -428,6 +468,9 @@ describe("sdk/host/generic_mode in the runtime (mocked end to end)", function()
         assert.same({ cmd = "object", move = "m12" }, parse("!object m12"))
         assert.same({ cmd = "object", bad = true }, parse("!object the dice"))
         assert.same({ cmd = "answer", words = "Red go left" }, parse("!answer Red go left"))
+        assert.same({ cmd = "done" }, parse("!done"))
+        assert.same({ cmd = "done", seat = "Red" }, parse("!Done Red "))
+        assert.same({ cmd = "done", bad = true }, parse("!done it was pressed"))
         assert.is_nil(parse("object 3"))
         assert.is_nil(parse("!help"))
         assert.is_nil(parse(nil))

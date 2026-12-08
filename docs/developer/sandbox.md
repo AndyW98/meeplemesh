@@ -54,7 +54,8 @@ encode them. Humans at the table dispute illegal moves.
 `guid`, `type`, `name`, `description`, `tags`, `face_down`, `quantity`,
 `contents` (`count` and `names`, for Deck, Bag and Infinite), `tint`,
 `position`, `rotation`, `held_by_color`, `zones`, `hidden_zones`,
-`hand_owner`, `buttons` (labels), `locked`. Objects without a usable GUID are
+`hand_owner`, `buttons` (`{ index, label, tooltip, click_function }` per
+button, blank labels kept, #90), `locked`. Objects without a usable GUID are
 skipped and counted. `position` and `rotation` are kept for later physical
 actions (#16) and are never put in a prompt. Records contain private names,
 so they are host data only: they must never reach a prompt, log or save
@@ -147,8 +148,8 @@ A large table must not become a large prompt. The limits (all tested, mocked):
 
 | Where | Limit |
 | --- | --- |
-| Reader | 2000 objects per read (the rest counted as dropped); 200 bytes per text field; 10 tags; 100 container entry names; 8 zones; 10 button labels |
-| One object's description | 160 bytes; 80 bytes per description or label field; 5 tags |
+| Reader | 2000 objects per read (the rest counted as dropped); 200 bytes per text field (button label, tooltip and click-function name included); 10 tags; 100 container entry names; 8 zones; 10 buttons |
+| One object's description | 160 bytes; 80 bytes per description or label field; 5 tags; then its buttons: 10 listed, 48 bytes per label / tooltip / function name, 120 bytes per button, 700 bytes in all |
 | Per area | 25 objects listed, the rest as "and N more: 9 card, 3 token" |
 | Areas | 40 areas listed; the rest folded into one "elsewhere" summary |
 | Total | 8000 bytes of listed object text per view; past it, areas become counts per type |
@@ -168,7 +169,9 @@ is empty: **not yet run**.
   name; `live_api` tries both).
 * Object fields and calls: `type`, `getName`, `getDescription`, `getTags`,
   `is_face_down`, `getQuantity`, `getColorTint`, `getRotation`,
-  `held_by_color`, `getZones`, `getButtons`, `getLock`.
+  `held_by_color`, `getZones`, `getButtons` (entries with `label`, `index`,
+  `click_function`, `function_owner`; `tooltip` as an entry field is also
+  UNVERIFIED), `getLock`.
 * The return shape of `Player[color].getHandObjects` and the list of hand
   colours (the reader uses the ten standard colours).
 * That a hidden zone's type string contains "Hidden".
@@ -180,6 +183,50 @@ Documented in the audit and not UNVERIFIED: GUIDs (OBJ-1, OBJ-2), container
 `getObjects()` entries with names (OBJ-8), `getPosition` (OBJ-12),
 `Player.getHandObjects` (UI-10: a script can read every hand, which is why
 filtering is done here).
+
+## Mod buttons (#89, #90)
+
+**Telling buttons apart (#90).** Every button is read, blank labels included,
+with its 0-based index, tooltip and click-function name. The view lists them
+after the object text as `buttons: #0 +1, #1 Done (tooltip: Finish), #2 (no
+label; tooltip: Choose Alpha; function: pickAlpha)`: the tooltip when it adds
+something, and tooltip plus function name when the label is empty. The model
+names a button by `#n` (or the number), its label, tooltip or function name;
+a name that matches several buttons is refused with "use its #number".
+Buttons follow the object's visibility: they are listed only for objects the
+seat sees in full (public, its own hand, its own private area), never for
+face-down objects, other hands, hidden zones or another seat's private area.
+Button words of non-public objects are private strings for the SA-11 output
+filter, and an announcement names a button on a non-public object only by
+`#index`.
+
+**Pressing as a colour (#89).** TTS has no supported API to click a button as
+a given player colour. `Object.call(name, params)` passes one table, so a
+click function written as `function(obj, colour, alt)` gets that table as
+`obj` and no colour (seen in TTS 2026-12-07); fetching the function with
+`getVar` and calling it failed in MoonSharp after running part of the mod's
+function. So:
+
+* `press` never uses a `getVar` route (spec in `execute_spec.lua`).
+* An allowed button is a **hand-off** by default: `apply` executes nothing,
+  announces "Red asks someone to press the "Choose Alpha" button on Faction
+  Board (faction_board_1) for Red." to everyone, and records a pending
+  question with `kind = "press"`, `to = "players"`. The decision waits like
+  an `ask` (`apply` returns `false, PRESS_PENDING`; no new model call).
+* A person confirms with `adapter.press_done(seat, colour)` (chat `!done`) or
+  `adapter.answer`; the host can `skip_question` (= not pressed). The seat's
+  next view says "You asked a person to press ... Reply (Blue): done, it was
+  pressed" or "Nobody confirmed it ...: assume it was NOT pressed"; while open,
+  "(not confirmed yet: it may not have happened)". MeepleMesh does not detect
+  presses itself: a generic table gives no reliable signal that a mod's
+  function ran.
+* `allow_button(guid, button, "direct")` (or `"direct"` in the
+  `allowed_buttons` option set / function result) lets MeepleMesh press the
+  button itself through `function_owner.call(click_function, { obj, colour,
+  false })`: only for buttons whose function does not depend on who pressed
+  it or on its arguments. `adapter.button_mode(guid, button)` and
+  `allowed_buttons()` (`direct = true`) report the mode; saves keep it, and
+  1.5.0 saves load as hand-offs.
 
 ## Wiring in the controller
 
@@ -200,7 +247,8 @@ determinism). No real census is replayed.
 | Announcements | `on_announce` audience `all` -> `printToAll` (public facts only, SA-11), `host` -> `print` (UI-8). Move lines end with "(to object, type !object N)" |
 | Objections | `adapter.dispute_hooks()` -> `sdk/board/adjudicate`; the existing Disputed moves section shows them. Host: Object in the window; any player: chat `!object [N]` (`onChat`, UNVERIFIED in an object script). The AI pauses until the disputes are settled |
 | Questions | `on_question` -> host chat and the window; answer field / Skip, or chat `!answer [Seat] text` for questions to the table; then `queue:retry(decision_id)` |
-| Buttons | Find buttons lists buttons of public objects (`handle: label`); Allow / Allowed calls `allow_button` / `disallow_button` |
+| Buttons | Find buttons lists buttons of public objects (`handle: #index label`, or `#index (no label; tooltip: ...; function: ...)`, #90); Allow / Allowed calls `allow_button` / `disallow_button` (key: the label, or the index for a blank label). An allowed button is a **hand-off** by default (#89); `controls.toggle_button_direct(row)` switches it to direct (rows carry `direct`; not yet in the panel) |
+| Press hand-offs (#89) | `on_question` with `kind = "press"` -> public chat ("press it as Red if you can ..., then type !done Red") and a host line; any player confirms with chat `!done [Seat]` (`adapter.press_done`), the host with the answer field, or Skip (= not pressed); then `queue:retry(decision_id)` |
 | Rulebook (#9, #15) | The queue's `rules_for` hook (`sdk/connector/rules` lookup on the Connector port of the panel settings), only in Connector mode. Topic: the seat's last question, else "turn"; never game words or the seat's private view. No rulebook: no excerpts, no error |
 | Save | `sandbox` (serialize v2) and `generic` (`{ version, active, actions }`) sections, through the secret-safe `sdk/host/save.lua`. Moves, disputes and the event log are memory-only |
 

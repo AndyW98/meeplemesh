@@ -10,7 +10,8 @@
 --   t.secrets.blue_hand / face_down / deck / bag / hidden_zone / blue_area
 --   t.private_areas        -- caller-supplied private areas for observe
 --   t.flip(guid) / t.to_hand(guid, color) / t.to_table(guid) / t.change_guid(old, new)
---   t.add(spec)            -- add an object; t.remove(guid)
+--   t.add(spec)            -- add an object; t.remove(guid). spec.buttons: label strings or
+--                             { label, tooltip, click_function } tables (blank labels, #90)
 --   t.exec                 -- injected execution api for sdk/sandbox/execute (#16), see below
 --   t.fail_on(op, guid)    -- fault injection: that exec op raises for that GUID (guid nil = any)
 --   t.presses              -- list of { guid, index, seat } button presses
@@ -56,7 +57,15 @@ local function make(spec, zones)
     function o.getButtons()
         if not spec.buttons then return nil end
         local out = {}
-        for i, label in ipairs(spec.buttons) do out[i] = { label = label, index = i - 1 } end
+        -- An entry is a label string or { label, tooltip, click_function } (#90).
+        for i, b in ipairs(spec.buttons) do
+            if type(b) == "table" then
+                out[i] = { label = b.label or "", tooltip = b.tooltip, click_function = b.click_function,
+                    index = i - 1 }
+            else
+                out[i] = { label = b, index = i - 1 }
+            end
+        end
         return out
     end
     if spec.contents then
