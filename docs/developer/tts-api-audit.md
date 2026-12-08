@@ -134,6 +134,7 @@ Decides the #2 local deploy tool.
 | EE-9 | Message framing (delimiters) is not documented. The Atom plugin accumulates received data until it parses as one JSON document. | Atom plugin @be217b8 (`socket.on 'data'` handlers) | unstated / stable | documented only (source code); unverified for TTS | P08 helper parses concatenated JSON |
 | EE-10 | No authentication is described for either port. | as EE-1 (absence) | unstated / stable | unverified | M2 |
 | EE-11 | Every `print()` and every Lua error is forwarded to whatever listens on 39998. | as EE-1 (messages 2 and 3) | unstated / stable | documented only | P08 |
+| EE-12 | **Objects without a script are ignored by Save & Play** (and, per the same observation, absent from the reply to Get Lua Scripts). The tool therefore cannot deploy to a fresh block until it has any script; the user primes it with a one-line placeholder `-- MeepleMesh controller` (`tts_deploy.py --controller`, #92). Observed once by the owner in TTS (Root test of v1.5.0); not in the official docs. | owner's in-game test 2026-12-07 (iteration-4.1 ticket #92) | unstated | observed once, not reproduced | owner re-check (see #92 checklist) |
 
 **Keeping it localhost-only:** our deploy tool and probe helper connect only to
 `127.0.0.1:39999` and bind only `127.0.0.1:39998` (refusing anything else).
