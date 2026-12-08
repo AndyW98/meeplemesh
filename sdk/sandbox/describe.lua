@@ -36,8 +36,9 @@ M.LIMITS = {
     max_areas = 40,          -- areas listed (in full or summarised); the rest are counted
     max_total = 8000,        -- bytes of listed object text per observation
     max_buttons = 10,        -- buttons listed per object (#90)
-    max_button_text = 60,    -- bytes of one button's words
-    max_buttons_text = 400,  -- bytes of one object's button list (after max_object_text)
+    max_button_field = 48,   -- bytes of one button's label, tooltip or function name
+    max_button_text = 120,   -- bytes of one button's words, "#n" included
+    max_buttons_text = 700,  -- bytes of one object's button list (after max_object_text)
 }
 
 -- Standard TTS player colours as tints (approximate RGB, 0..1). White is the
@@ -158,23 +159,23 @@ end
 function M.button_words(b)
     if type(b) == "string" then b = { label = b } end
     if type(b) ~= "table" then return "button" end
-    local label = clip(b.label, M.LIMITS.max_button_text)
-    local tooltip = clip(b.tooltip, M.LIMITS.max_button_text)
+    local label = clip(b.label, M.LIMITS.max_button_field)
+    local tooltip = clip(b.tooltip, M.LIMITS.max_button_field)
     if label then
         if tooltip and tooltip ~= label then return label .. " (tooltip: " .. tooltip .. ")" end
         return label
     end
     local extra = {}
     if tooltip then extra[#extra + 1] = "tooltip: " .. tooltip end
-    local fn = clip(b.click_function, M.LIMITS.max_button_text)
+    local fn = clip(b.click_function, M.LIMITS.max_button_field)
     if fn then extra[#extra + 1] = "function: " .. fn end
     if #extra == 0 then return "(no label)" end
     return "(no label; " .. table.concat(extra, "; ") .. ")"
 end
 
 --- The button list of one object: "#0 +1, #1 -1, #2 (no label; tooltip:
--- Marquise; function: aquile)", bounded by LIMITS (max_buttons,
--- max_button_text, max_buttons_text). Returns nil when there are none.
+-- Choose Alpha; function: pickAlpha)", bounded by LIMITS (max_buttons,
+-- max_button_field, max_button_text, max_buttons_text). Returns nil when there are none.
 function M.buttons(list)
     if type(list) ~= "table" or #list == 0 then return nil end
     local L = M.LIMITS

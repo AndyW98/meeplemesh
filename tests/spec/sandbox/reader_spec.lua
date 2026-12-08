@@ -94,6 +94,26 @@ describe("sdk/sandbox/reader", function()
         assert.equal(reader.LIMITS.max_tags, #r.tags)
     end)
 
+    it("keeps blank-label buttons with their index, tooltip and click function, bounded (#90)", function()
+        local t = fake_table.new()
+        t.add({ guid = "f00001", type = "Board", name = "Board", buttons = {
+            { tooltip = "Choose Alpha", click_function = "pickAlpha" },
+            { label = "  ", click_function = string.rep("f", 500) },
+            { label = "Go" },
+        } })
+        local r = by_guid((reader.read(t.api))).f00001
+        assert.same({ index = 0, tooltip = "Choose Alpha", click_function = "pickAlpha" }, r.buttons[1])
+        assert.equal(1, r.buttons[2].index)
+        assert.is_nil(r.buttons[2].label) -- blank, but the button is kept
+        assert.equal(reader.LIMITS.max_text, #r.buttons[2].click_function)
+        assert.same({ index = 2, label = "Go" }, r.buttons[3])
+        -- function_owner (an object reference) is never copied into the record
+        local obj = { getGUID = function() return "o00001" end, getButtons = function()
+            return { { label = "A", index = 4, function_owner = {}, click_function = "f" }, { label = "B" } } end }
+        local rec = reader.record(obj)
+        assert.same({ { index = 4, label = "A", click_function = "f" }, { index = 1, label = "B" } }, rec.buttons)
+    end)
+
     it("builds a live api from TTS globals without raising", function()
         local env = tts.install()
         local api = reader.live_api()

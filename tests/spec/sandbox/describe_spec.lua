@@ -64,6 +64,37 @@ describe("sdk/sandbox/describe", function()
         assert.matches("%.%.%.$", text)
     end)
 
+    it("lists buttons with #index; blank labels show tooltip and click function (#90)", function()
+        local text = describe_mod.object({ name = "Faction Board", type = "Board", buttons = {
+            { index = 0, tooltip = "Choose Alpha", click_function = "pickAlpha" },
+            { index = 1, click_function = "pickBeta" },
+            { index = 2, label = "Done", tooltip = "Finish" },
+            { index = 3, label = "Go", tooltip = "Go" },
+            { index = 4 },
+        } })
+        assert.equal("Faction Board; board; buttons: #0 (no label; tooltip: Choose Alpha; function: pickAlpha), "
+            .. "#1 (no label; function: pickBeta), #2 Done (tooltip: Finish), #3 Go, #4 (no label)", text)
+    end)
+
+    it("bounds the button list on top of the object text", function()
+        local list = {}
+        for i = 1, 14 do
+            list[i] = { index = i - 1, tooltip = string.rep("t", 200), click_function = string.rep("f", 200) }
+        end
+        local text = describe_mod.object({ name = string.rep("x", 300), buttons = list })
+        local L = describe_mod.LIMITS
+        assert.is_true(#text <= L.max_object_text + #"; buttons: " + L.max_buttons_text)
+        local one = describe_mod.buttons({ list[1] })
+        assert.is_true(#one <= L.max_button_text)
+        assert.matches("and 4 more", describe_mod.buttons({ { label = "a" }, { label = "b" }, { label = "c" },
+            { label = "d" }, { label = "e" }, { label = "f" }, { label = "g" }, { label = "h" }, { label = "i" },
+            { label = "j" }, { label = "k" }, { label = "l" }, { label = "m" }, { label = "n" } }))
+        assert.is_nil(describe_mod.buttons({}))
+        -- opaque records never show buttons
+        assert.equal("face-down card", describe_mod.object({ opaque = true, type = "Card", face_down = true,
+            buttons = { { label = "LEAK" } } }))
+    end)
+
     local function items(n, noun)
         local out = {}
         for i = 1, n do out[i] = { handle = noun .. "_" .. i, text = "a " .. noun, noun = noun } end
