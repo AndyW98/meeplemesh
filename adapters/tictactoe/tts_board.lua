@@ -9,6 +9,7 @@
 --           spawn = function(params) return spawnObject(params) end,
 --           get = getObjectFromGUID,
 --           all = getAllObjects,
+--           after = function(fn, s) Wait.time(fn, s) end, -- optional: enables the upright check
 --       },
 --   })
 --   board:sync()                       -- spawn what is missing, map GUIDs, move pieces to the state
@@ -35,6 +36,13 @@ local M = {}
 -- is undocumented, audit OBJ-13).
 M.MOVE_GRACE = 2
 
+-- Upright check (#104): this long after a spawn or a scripted move, any piece
+-- tilted more than TILT_LIMIT degrees is stood up again in its place, at most
+-- SETTLE_TRIES times in a row (so a piece that keeps falling cannot loop).
+M.SETTLE_SECONDS = 2
+M.TILT_LIMIT = 20
+M.SETTLE_TRIES = 2
+
 local Board = {}
 Board.__index = Board
 
@@ -47,6 +55,7 @@ function M.new(options)
     if api ~= nil then
         assert(type(api.spawn) == "function" and type(api.get) == "function" and type(api.all) == "function",
             "api needs spawn, get and all")
+        assert(api.after == nil or type(api.after) == "function", "api.after must be a function")
     end
     return setmetatable({
         game = options.game,
@@ -54,6 +63,8 @@ function M.new(options)
         guard = options.guard,
         api = api,
         spawning = {}, -- key -> true while a spawn callback is outstanding
+        settle_pending = false,
+        settle_tries = 0,
         smooth = options.smooth ~= false,
         disposed = false,
     }, Board)
@@ -139,6 +150,7 @@ function Board:spawn(key)
         if spec.piece then
             local okg, guid = pcall(obj.getGUID)
             if okg and type(guid) == "string" then board:bind(key, guid) end
+            board:schedule_settle()
         end
     end
     local ok, obj = pcall(self.api.spawn, {
@@ -158,6 +170,62 @@ function Board:spawn(key)
     if obj ~= nil then pcall(function() obj.memo = spec.memo end) end
 end
 
+-- Degrees away from upright about one axis (0..180).
+local function tilt(angle)
+    if type(angle) ~= "number" or angle ~= angle then return 0 end
+    local a = angle % 360
+    if a > 180 then a = 360 - a end
+    return a
+end
+
+--- Is this object tipped over? Rotation about y (turning on the spot) is fine.
+function M.is_tipped(rotation)
+    if type(rotation) ~= "table" then return false end
+    return tilt(rotation.x) > M.TILT_LIMIT or tilt(rotation.z) > M.TILT_LIMIT
+end
+
+--- Stand up every bound piece that tipped over, in the place the state has
+-- it. Returns the number of pieces stood up. Runs SETTLE_SECONDS after a
+-- spawn or a scripted move when the api has `after`.
+function Board:settle()
+    self.settle_pending = false
+    if not self.api or self.disposed then return 0 end
+    local fixed = 0
+    for _, b in ipairs(self.registry:bindings()) do
+        local key, guid = b.entity, b.guid
+        local cell = self.game.piece_cell(key)
+        local ok, obj = pcall(self.api.get, guid)
+        if cell ~= nil and ok and obj ~= nil then
+            local okr, rotation = pcall(function() return obj.getRotation() end)
+            -- Never pull a piece out of a player's hand (Object.held_by_color).
+            local okh, held = pcall(function() return obj.held_by_color end)
+            local in_hand = okh and held ~= nil and held ~= ""
+            if okr and not in_hand and M.is_tipped(rotation)
+                and self:move(guid, layout.target_position(key, cell)) then
+                fixed = fixed + 1
+            end
+        end
+    end
+    if fixed > 0 and self.settle_tries < M.SETTLE_TRIES then
+        self.settle_tries = self.settle_tries + 1
+        self:schedule_settle(true)
+    else
+        self.settle_tries = 0
+    end
+    return fixed
+end
+
+--- Ask for one upright check soon (no-op without api.after, or if one is due).
+function Board:schedule_settle(retry)
+    if not self.api or not self.api.after or self.disposed or self.settle_pending then return false end
+    if not retry then self.settle_tries = 0 end
+    self.settle_pending = true
+    local board = self
+    local ok = pcall(self.api.after, function() board:settle() end, M.SETTLE_SECONDS)
+    if not ok then self.settle_pending = false end
+    return ok
+end
+
 --- Bring the table in line with the state: map GUIDs from memos, spawn
 -- missing objects, move pieces to their cells or home slots. Returns the
 -- plan that was carried out (or nil outside TTS).
@@ -168,6 +236,7 @@ function Board:sync()
     for _, b in ipairs(plan.bind) do self:bind(b.key, b.guid) end
     for _, key in ipairs(plan.spawn) do self:spawn(key) end
     for _, m in ipairs(plan.move) do self:move(m.guid, m.position) end
+    if #plan.spawn > 0 or #plan.move > 0 then self:schedule_settle() end
     return plan
 end
 
@@ -176,7 +245,10 @@ end
 function Board:revert(guid, entity, _reason)
     local cell = self.game.piece_cell(entity)
     if cell == nil then return false end
-    if self:move(guid, layout.target_position(entity, cell)) then return true end
+    if self:move(guid, layout.target_position(entity, cell)) then
+        self:schedule_settle()
+        return true
+    end
     self:sync() -- the object is gone: respawn it
     return false
 end

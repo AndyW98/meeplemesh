@@ -48,6 +48,8 @@ local function tts_board_api()
         spawn = function(params) return spawnObject(params) end,
         get = function(guid) return getObjectFromGUID(guid) end,
         all = function() return getAllObjects() end,
+        -- #104: stand up pieces that tipped over after a spawn or move
+        after = Wait and function(fn, seconds) Wait.time(fn, seconds) end or nil,
     }
 end
 

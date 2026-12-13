@@ -38,6 +38,18 @@ describe("adapters/tictactoe/board layout", function()
         assert.same(layout.cell_position(4), layout.target_position("o2", 4))
     end)
 
+    it("leaves room between home slots for the scaled pieces (#104)", function()
+        -- MOCK: the Chess_Pawn base width is not measured in TTS; assume at most 1 unit at scale 1.
+        for _, mark in ipairs({ "X", "O" }) do
+            local ids, width = layout.piece_ids(mark), layout.PIECE_TYPES[mark].scale.x
+            for i = 2, #ids do
+                local a, b = layout.home_position(ids[i - 1]), layout.home_position(ids[i])
+                assert.equal(a.x, b.x)
+                assert.is_true(math.abs(a.z - b.z) - width >= 0.5, mark .. " slots too close")
+            end
+        end
+    end)
+
     it("has 5 X pieces and 4 O pieces with parseable ids", function()
         assert.same({ "x1", "x2", "x3", "x4", "x5" }, layout.piece_ids("X"))
         assert.same({ "o1", "o2", "o3", "o4" }, layout.piece_ids("O"))
