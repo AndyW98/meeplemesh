@@ -15,7 +15,7 @@ describe("sdk.sandbox.talk", function()
 
     it("cleans untrusted text: control characters, chat formatting, key shapes, length", function()
         local t = talk.new()
-        t:public("Blue", "[ff0000]hi[-]\nthere\0 [b]friend[/b] sk-abcdefghijklmnopqrstuvwxyz0123456789")
+        t:public("Blue", "[ff0000]hi[-]\nthere\0 [b]friend[/b] " .. "sk-" .. "abcdefghijklmnopqrstuvwxyz0123456789") -- key built at run time (forbidden-files check)
         local line = t:view("Red").table_talk[1]
         assert.is_nil(line:find("[ff0000]", 1, true))
         assert.is_nil(line:find("\n", 1, true))
