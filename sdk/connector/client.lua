@@ -39,7 +39,11 @@ M.TIMEOUT_S = 3        -- status probes of the other ports (loopback: a running 
 M.PROMPT_TIMEOUT_S = 30  -- per attempt on the first port
 M.PROMPT_ATTEMPTS = 2    -- attempts on the first port before the other ports
 M.PROMPT_NOTICE_S = 5    -- no answer by then: tell the caller TTS may be waiting for the host
--- Longest probe: PROMPT_ATTEMPTS * PROMPT_TIMEOUT_S + 3 * TIMEOUT_S = 69 s.
+-- If the first port only ever timed out, the probe stops there and reports
+-- `waiting` (#105): moving on would open one more prompt per port while the
+-- first prompt is still open (owner report, v1.6.0 controller in Root).
+-- Longest probe: PROMPT_ATTEMPTS * PROMPT_TIMEOUT_S = 60 s; after an answer
+-- on the first port, + 3 * TIMEOUT_S for the other ports.
 M.CHECK_TIMEOUT_S = 25 -- key checks (the Connector asks the provider, up to 20 s)
 M.RELEASES_URL = "https://github.com/AndyW98/meeplemesh/releases/latest"
 
@@ -222,14 +226,20 @@ end
 -- TTS is probably still waiting for the host to allow that address (#87);
 -- false means it answered (e.g. connection refused: nothing listens there).
 --
--- The first port gets PROMPT_ATTEMPTS attempts of PROMPT_TIMEOUT_S each; the
--- other ports are tried only after it answered without the Connector or after
--- those attempts all timed out (#86). on_wait(port), optional, runs once when
+-- The first port gets PROMPT_ATTEMPTS attempts of PROMPT_TIMEOUT_S each (#86).
+-- The other ports are tried only after it answered without the Connector,
+-- never after it only timed out (#105). on_wait(port), optional, runs once when
 -- the first port has not answered after PROMPT_NOTICE_S.
+-- opts.quick (automatic re-checks): the other ports are tried only when the
+-- first port answered over HTTP without being the Connector, i.e. another
+-- program holds it and the Connector took a later port. A connection error
+-- there means the Connector is not running, so a repeated check costs one
+-- destination, not four prompts over time (#105).
 -- Only one probe runs at a time: a new probe() abandons the previous one (its
 -- request is disposed and its callbacks never run), so an old search cannot
 -- go on to open prompts for the other ports.
-function Client:probe(preferred, callback, on_wait)
+function Client:probe(preferred, callback, on_wait, opts)
+    local quick = type(opts) == "table" and opts.quick == true
     if self.current_probe then self.current_probe() end
     local first = (type(preferred) == "number" and is_candidate(preferred)) and preferred or M.DEFAULT_PORT
     local order = { first }
@@ -283,6 +293,13 @@ function Client:probe(preferred, callback, on_wait)
             if i == 1 then
                 stop_notice()
                 waiting = r.timeout == true
+                if waiting then
+                    -- #105: still no answer after every attempt. TTS is most likely holding the
+                    -- request for its network prompt; another port would only open another one.
+                    done({ found = false, blocked = false, incompatible = false, waiting = true,
+                        port = first, error = r.error })
+                    return
+                end
             end
             if r.error then
                 first_error = first_error or r.error
@@ -294,6 +311,11 @@ function Client:probe(preferred, callback, on_wait)
                     return
                 end
                 if reason == "incompatible" then incompatible = true end
+            end
+            if i == 1 and quick and not (r.status and not r.error) then
+                -- quick re-check: a connection error on the first port means no Connector
+                try(#order + 1, 1)
+                return
             end
             try(i + 1, 1)
         end)

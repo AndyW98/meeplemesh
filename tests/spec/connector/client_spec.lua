@@ -136,22 +136,21 @@ describe("sdk.connector.client", function()
         assert.same({ 47326, 47326 }, urls())
         assert.equal(0, #results)
         env.wait:advance(1)
-        -- only now the other ports, each with the short timeout
-        assert.same({ 47326, 47326, 47327 }, urls())
-        env.wait:advance(client_mod.TIMEOUT_S)
-        env.wait:advance(client_mod.TIMEOUT_S)
-        env.wait:advance(client_mod.TIMEOUT_S)
-        assert.same({ 47326, 47326, 47327, 47328, 47329 }, urls())
+        -- #105: still no answer, so TTS is most likely holding it for its prompt. No other
+        -- port is tried: each would open one more prompt.
+        assert.same({ 47326, 47326 }, urls())
         assert.equal(1, #results)
         assert.is_false(results[1].found)
         assert.is_true(results[1].waiting)
         assert.equal(47326, results[1].port)
         assert.equal("timeout", results[1].error)
         assert.same({ 47326 }, notices) -- once per probe
+        env.wait:advance(200)
+        assert.same({ 47326, 47326 }, urls())
         env:respond(1, { response_code = 200, text = status_json() }) -- late: ignored
         assert.equal(1, #results)
         -- the bound documented in client.lua
-        assert.equal(69, client_mod.PROMPT_ATTEMPTS * client_mod.PROMPT_TIMEOUT_S + 3 * client_mod.TIMEOUT_S)
+        assert.equal(60, client_mod.PROMPT_ATTEMPTS * client_mod.PROMPT_TIMEOUT_S)
     end)
 
     it("finds a Connector on the default port with one destination when the host allows late (#86)", function()
@@ -193,14 +192,35 @@ describe("sdk.connector.client", function()
         assert.equal(47328, result.port)
     end)
 
-    it("reports waiting when the first port only timed out, even if the other ports refused", function()
+    it("never moves on to other ports while the first port only times out (#105)", function()
         local c = client_mod.new()
         local result
         c:probe(nil, function(r) result = r end)
         for _ = 1, client_mod.PROMPT_ATTEMPTS do env.wait:advance(client_mod.PROMPT_TIMEOUT_S) end
-        for i = 3, 5 do env:respond(i, { is_error = true, error = "Cannot connect to destination host" }) end
+        assert.same({ 47326, 47326 }, urls())
         assert.is_true(result.waiting)
         assert.is_false(result.blocked)
+    end)
+
+    it("a quick re-check stops after a connection error on the first port (#105)", function()
+        local c = client_mod.new()
+        local result
+        c:probe(nil, function(r) result = r end, nil, { quick = true })
+        env:respond(1, { is_error = true, error = "Cannot connect to destination host" })
+        assert.same({ 47326 }, urls())
+        assert.is_false(result.found)
+        assert.is_false(result.waiting)
+        -- ...but goes on when another program answers on the first port
+        c:probe(nil, function(r) result = r end, nil, { quick = true })
+        env:respond(2, { response_code = 200, text = '{"app":"something-else"}' })
+        assert.same({ 47326, 47326, 47327 }, urls())
+        env:respond(3, { response_code = 200, text = status_json() })
+        assert.is_true(result.found)
+        assert.equal(47327, result.port)
+        -- a full (non-quick) probe still tries every port after a refusal
+        c:probe(nil, function() end)
+        env:respond(4, { is_error = true, error = "Cannot connect to destination host" })
+        assert.same({ 47326, 47326, 47327, 47326, 47327 }, urls())
     end)
 
     it("a new probe abandons the previous one, so it never goes on to other ports", function()

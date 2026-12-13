@@ -229,6 +229,18 @@ describe("sdk/host/generic_mode in the runtime (mocked end to end)", function()
         assert.equal("AI ready: press Start AI to let the AI seats play.", set_ui.mm_gen_ai_status.value)
     end)
 
+    it("an unanswered request says what TTS may be waiting for after a while (#105)", function()
+        start()
+        mock:queue({ hold = true }) -- MOCK: TTS holds the request (network prompt open)
+        click("mm_gen_ai")
+        assert.equal(1, #mock.requests)
+        assert.equal("AI thinking (Red).", set_ui.mm_gen_ai_status.value)
+        env.wait:advance(require("sdk.agents.messages").THINKING_NOTICE_S + 1)
+        local line = set_ui.mm_gen_ai_status.value
+        assert.truthy(line:find("No answer yet", 1, true), line)
+        assert.truthy(line:find("allow 127.0.0.1:11434", 1, true), line)
+    end)
+
     it("asks the host, waits for the answer (Start AI does not resend), then asks the model again", function()
         local g = start()
         mock:queue(reply({ verb = "ask", question = "Which area is mine?" }))
