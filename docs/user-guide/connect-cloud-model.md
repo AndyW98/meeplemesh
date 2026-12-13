@@ -63,9 +63,15 @@ to the provider you chose.
    it to stop the Connector.
 5. **Add your key.** A page opens in your web browser (if not, copy the
    address shown in the Connector window, it starts with
-   `http://127.0.0.1:`). Choose your provider, paste your API key, optionally
-   type a default model and set limits, and click **Save**. The page then
-   shows "Key saved"; the key is never shown again.
+   `http://127.0.0.1:`). First **unlock** the page: type the six-digit
+   **Settings code** shown in the Connector window (for example `865 540`) and
+   click **Unlock**. Other programs on your computer can open this page too,
+   but they cannot see that window, so only you can change your settings. The
+   code changes each time the Connector starts; after five wrong tries the
+   window shows a new one. Then choose your provider, paste your API key,
+   optionally type a default model and set limits, and click **Save**. The page
+   then shows "Key saved"; the key is never shown again. MeepleMesh refuses
+   keys that are clearly too short or are examples such as `your-api-key`.
 6. **Go back to Tabletop Simulator.** The first time, Tabletop Simulator asks
    whether MeepleMesh may connect to `127.0.0.1` (port `47326`) and the guide
    says *Waiting for Tabletop Simulator: click Allow in its network prompt.*

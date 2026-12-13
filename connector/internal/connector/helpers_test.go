@@ -82,6 +82,9 @@ type fixture struct {
 	settings *SettingsFile
 	auto     *fakeAutostart
 	now      *time.Time
+	// locked: requests carry no settings-code cookie (SA-3, #71). By default fixtures
+	// act as a browser that was unlocked, so the other checks can be tested on their own.
+	locked bool
 }
 
 type fakeAutostart struct {
@@ -172,6 +175,13 @@ func mustReq(method, target, body string) *http.Request {
 }
 
 func serve(f *fixture, req *http.Request) *httptest.ResponseRecorder {
+	if !f.locked {
+		if _, err := req.Cookie(PresenceCookie); err != nil {
+			f.srv.mu.Lock()
+			req.AddCookie(&http.Cookie{Name: PresenceCookie, Value: f.srv.presence.session})
+			f.srv.mu.Unlock()
+		}
+	}
 	w := httptest.NewRecorder()
 	f.handler.ServeHTTP(w, req)
 	return w

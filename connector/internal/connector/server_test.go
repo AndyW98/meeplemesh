@@ -443,6 +443,16 @@ func TestSettingsFormValidation(t *testing.T) {
 			t.Fatalf("%s: location %q", code, loc)
 		}
 	}
+	// SA-10 (#74): a short key and an example key are refused like a malformed one.
+	for _, key := range []string{"short-key", "your-api-key-goes-here-123456"} {
+		form := url.Values{"provider": {"openai"}, "api_key": {key}, "token": {token}}
+		if loc := postForm(f, "/settings/save", form, "").Header.Get("Location"); loc != "/?n=e_key" {
+			t.Fatalf("%s: location %q", key, loc)
+		}
+		if _, err := f.keys.Get("openai"); !errors.Is(err, ErrNoKey) {
+			t.Fatalf("%s was stored", key)
+		}
+	}
 	// Notices come from a fixed table: arbitrary text is not reflected.
 	w := f.request("GET", "/?n=<script>alert(1)</script>", "", nil)
 	if strings.Contains(w.Body.String(), "alert(1)") {

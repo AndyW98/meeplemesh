@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -54,6 +55,9 @@ type Options struct {
 	upstreamOverride map[string]string
 	// Now is the clock (tests).
 	Now func() time.Time
+	// Presence is where the settings code is printed (the Connector's window, SA-3).
+	// It must not be the log: the log is part of the diagnostics. nil prints nothing.
+	Presence io.Writer
 }
 
 // Server is the Connector's HTTP handler. Create it with NewServer and serve it on a
@@ -77,6 +81,7 @@ type Server struct {
 	rules    *Rulebook // the loaded rulebook (nil when none); guarded by mu
 	checks   map[string]checkEntry
 	lastProb map[string]string
+	presence *presence // guarded by mu
 }
 
 type checkEntry struct {
@@ -141,6 +146,7 @@ func NewServer(o Options) *Server {
 		started:  o.Now(),
 		checks:   map[string]checkEntry{},
 		lastProb: map[string]string{},
+		presence: newPresence(o.Presence),
 	}
 	// Register stored keys with the redactor so they can never be logged.
 	for _, p := range Catalog {
@@ -186,6 +192,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /meeplemesh/models", s.handleModels)
 	mux.HandleFunc("POST /v1/chat/completions", s.handleChat)
 	mux.HandleFunc("POST /p/{provider}/v1/chat/completions", s.handleChat)
+	mux.HandleFunc("POST /settings/unlock", s.handleUnlock)
 	mux.HandleFunc("POST /settings/save", s.handleSave)
 	mux.HandleFunc("POST /settings/forget", s.handleForget)
 	mux.HandleFunc("GET /meeplemesh/rules/status", s.handleRulesStatus)

@@ -25,14 +25,14 @@ key shape. No real key was used.
 | --- | --- | --- | --- |
 | [SA-1](#sa-1) | **high** | Any local client could re-point the Connector's custom provider and receive its saved key | **fixed** (verified, mocked) |
 | [SA-2](#sa-2) | medium | Other scripts in the game could call the panel's UI handlers with a forged host player | **partly fixed**; residual risk |
-| [SA-3](#sa-3) | medium | Any loopback client can use the Connector and change its settings (caps, keys, rulebook, start at login) | open: residual risk, follow-up |
+| [SA-3](#sa-3) | medium | Any loopback client can use the Connector and change its settings (caps, keys, rulebook, start at login) | **settings fixed** (settings code, #71); using the proxy stays a residual risk |
 | [SA-4](#sa-4) | medium (when enabled) | In-TTS key entry: unmasked field, unverified sync/save, editor port 39999 | open; feature stays **off** |
-| [SA-5](#sa-5) | medium | Fallback `keys.json` is left behind in plain text when the OS store is used later | open: follow-up |
+| [SA-5](#sa-5) | medium | Fallback `keys.json` is left behind in plain text when the OS store is used later | **fixed** (migration, #72; mocked, real OS stores unverified) |
 | [SA-6](#sa-6) | medium (when enabled) | In-TTS key sent over plain http to another machine | **fixed** (verified, mocked) |
-| [SA-7](#sa-7) | medium (when enabled) | TTS follows redirects; whether the `Authorization` header follows is unknown | open: assumption, probe |
+| [SA-7](#sa-7) | medium (when enabled) | TTS follows redirects; whether the `Authorization` header follows is unknown | open: probe written (#73), **not yet run** |
 | [SA-8](#sa-8) | low | Key-at-rest protection on Windows and in OS stores depends on the platform | open: platform check |
-| [SA-9](#sa-9) | low | Secret scanning gaps (bearer tokens, `keys.json`, release archive contents, history) | **partly fixed**; follow-up |
-| [SA-10](#sa-10) | low | Short keys are not redacted by the Connector's redactor | open: follow-up |
+| [SA-9](#sa-9) | low | Secret scanning gaps (bearer tokens, `keys.json`, release archive contents, history) | **fixed** (archive and history scans, #75) |
+| [SA-10](#sa-10) | low | Short keys are not redacted by the Connector's redactor | **fixed** (short and example keys refused, #74) |
 | [SA-11](#sa-11) | info | Prompt injection could steer the AI; generic-mode model text (ask questions, announcements) is filtered before chat | addressed in #16 (mocked tests) |
 | [SA-12](#sa-12) | info | Keys stay in Connector memory until it exits | accepted |
 | [SA-13](#sa-13) | low | PDF rulebooks are parsed by third-party code (#67): malformed or hostile files | bounded and recovered (mocked tests); memory inside one page not bounded |
@@ -181,8 +181,20 @@ behaviour is an assumption.**
 ### SA-3
 
 **Any loopback client can use the Connector and change its settings.
-Severity: medium. Status: open, residual risk; verified (mocked) for the
-token part.**
+Severity: medium. Status: settings changes fixed in #71 (Go tests, and a
+local run of the real binary with curl); using the proxy remains a residual
+risk.**
+
+**Update (#71).** Settings changes (save, key delete, rulebook upload and
+removal) now also need a presence cookie that only a browser unlocked with
+the six-digit settings code gets; the code is printed only in the
+Connector's window, never in the log ring, diagnostics or any HTTP answer, and
+five wrong codes replace it. Tests: `presence_test.go`
+(`TestNonBrowserClientCannotChangeSettingsWithoutCode`,
+`TestUnlockWithCodeFromWindow`). What remains: any loopback client can still
+send chat requests and spend quota up to the caps, and software that can read
+the user's screen or console can read the code. The original analysis
+follows.
 
 - **What.** Besides chat requests (documented before this audit), the
   readable CSRF token (SA-1) lets any local client, other OS users and,
@@ -230,6 +242,13 @@ from the active store. The page shows the file only when the file store is
 active. Follow-up: at start in OS mode, move keys from `keys.json` into the
 OS store and delete the file (or at least show a notice with its path).
 
+**Update (#72): fixed.** `MigrateFileKeys` runs at start when the OS store
+answers: all keys are written and read back, then the file is overwritten
+and deleted; on any failure the copies are removed from the OS store, the
+file is kept and stays in use, with a notice. Tests: `keystore_test.go`
+(mocked store; the real Windows, macOS and Linux stores are **unverified**,
+connector.md C-11).
+
 ### SA-6
 
 **In-TTS key over plain http to another machine. Severity: medium if key
@@ -254,6 +273,14 @@ documented (Unity's behaviour is not verified here). Only custom mode with an
 in-TTS key is affected; the Connector refuses redirects
 (`server.go:138`, `TestRedirectsAreNotFollowed`). Follow-up: add a redirect
 case to probe P04/P07 before key entry is enabled.
+
+**Update (#73): probe written, not yet run.** `probe_server.py` has
+`/redirect/<code>/<same|other>` (301, 302, 303, 307, 308; `other` moves from
+`127.0.0.1` to `localhost`, a different host for TTS), and P04 sends a POST with
+the dummy `Authorization` header to each. Its `/inspect` answer after the
+redirect records whether the header was re-sent. The result goes into
+`tts-api-audit.md` (WR-20) when the owner runs P04 in TTS. Until then the
+assumption stays: in-TTS key entry stays off.
 
 ### SA-8
 
@@ -294,6 +321,13 @@ check.**
 - **Gaps (follow-up):** the scan covers the git index only, not history (no
   CI history scan); release archives are checked by name, not content
   (archives are built from scanned sources, so the risk is low).
+- **Update (#75): fixed.** `scripts/scan_secrets.py` uses the same
+  `secret_re` (read from `check-forbidden-files.sh`) to scan every commit
+  reachable from HEAD (`history`) and every built file and archive member
+  (`archives dist`, Connector binaries included). CI runs both on every pull
+  request and push (full-history checkout), the release job scans history
+  before publishing and the archives in `prepareCmd`. Findings name the commit
+  and file only, never the matched text. Tests: `tests/tools/test_scan_secrets.py`.
 
 ### SA-10
 
@@ -305,6 +339,11 @@ characters and the Lua `errors.redact` ignores values shorter than 4, while
 and keys are never logged in the first place; patterns still catch
 `Bearer ...` and `sk-...`. Follow-up: refuse keys shorter than, say, 16
 characters on the settings page.
+
+**Update (#74): fixed.** `ValidateKey` refuses keys shorter than 20
+characters and example keys (`your-api-key`, `<...>`, `xxxxxxxx`, one
+repeated character and similar), with a clear page message. Tests:
+`TestValidateKeyRefusesShortAndPlaceholderKeys`, `TestSettingsFormValidation`.
 
 ### SA-11
 
@@ -408,8 +447,9 @@ child process with an OS memory limit.
    port 39999. MeepleMesh cannot defend against malware.
 2. **Scripts in the same game, and any Workshop mod's scripts, are not
    isolated** from MeepleMesh by TTS. They can read hidden information through
-   the API, use the Connector's providers (subject to P04) and change its
-   settings (SA-3). They cannot read the key from the Connector.
+   the API and use the Connector's providers (subject to P04). Since #71 they
+   cannot change its settings without the code from the Connector's window
+   (SA-3). They cannot read the key from the Connector.
 3. **Other OS users on the same computer** can use the Connector over
    loopback (SA-3).
 4. **The provider** sees the key and all prompts.
@@ -441,7 +481,7 @@ Also in the user guide, [Connect a cloud model](../user-guide/connect-cloud-mode
 | --- | --- | --- |
 | TTS can (or cannot) reach `http://127.0.0.1` | SA-1/SA-3 TTS-mod variant, whole Connector path | probe P04 |
 | Typed `InputField` text stays out of saves and other clients | SA-4 | probe P07 |
-| Redirect with `Authorization` to another host | SA-7 | add to P04/P07 |
+| Redirect with `Authorization` to another host | SA-7 | probe P04 redirect lines (#73), not yet run |
 | A foreign script can (or cannot) call `Global` UI handlers with its own arguments; host listed in `getPlayers`/`getSpectators` | SA-2 | owner desktop probe |
 | `keys.json` ACL on Windows; Keychain item access list on macOS | SA-8 | connector.md C-4 |
 
