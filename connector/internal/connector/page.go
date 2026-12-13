@@ -36,6 +36,10 @@ var notices = map[string]string{
 	"e_pdf_no_text":  "No text was found in that PDF. Scanned rulebooks are pictures of pages; the Connector cannot read them (no OCR).",
 	"e_pdf_slow":     "That PDF took too long to read. Try a smaller PDF, or save the rules as text.",
 	"e_pdf_busy":     "The Connector is still busy with an earlier PDF. Restart the Connector and try again.",
+	"locked":         "Settings are locked. Type the settings code shown in the Connector's window first.",
+	"unlocked":       "Settings unlocked in this browser until the Connector stops.",
+	"e_code":         "That settings code is not right. Look at the Connector's window and try again.",
+	"e_code_renewed": "Too many wrong codes. The Connector's window now shows a new settings code.",
 }
 
 var pageTemplate = template.Must(template.New("page").Parse(`<!DOCTYPE html>
@@ -67,6 +71,13 @@ provider you choose below. Keep it running while you play; close its window to s
 {{if .KeyStoreNote}}<div class="box warn"><strong>Where keys are kept:</strong> {{.KeyStoreNote}}
 The file is <code>{{.KeyFile}}</code>.</div>
 {{else}}<p class="hint">Keys are kept in your system's credential store ({{.KeyStoreName}}).</p>{{end}}
+
+{{if not .Unlocked}}<div class="box warn"><strong>Settings are locked.</strong> To change keys, limits or the rulebook,
+type the <strong>settings code</strong> shown in the Connector's window. Other programs on this computer can see this page, but
+not that window, so they cannot change your settings.
+<form method="post" action="/settings/unlock" autocomplete="off"><input type="hidden" name="token" value="{{.Token}}">
+<label for="code">Settings code</label><input type="text" id="code" name="code" inputmode="numeric" maxlength="12" spellcheck="false">
+<button type="submit">Unlock</button></form></div>{{end}}
 
 <h2>Your providers</h2>
 <table><tr><th>Provider</th><th>Key</th><th></th></tr>
@@ -148,7 +159,7 @@ document.getElementById("diag").addEventListener("click", async function () {
 
 type pageData struct {
 	Token, Nonce, Notice string
-	NoticeBad            bool
+	NoticeBad, Unlocked  bool
 	Status               Status
 	Settings             Settings
 	Catalog              []ProviderDef
@@ -184,7 +195,8 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 	code := r.URL.Query().Get("n")
 	d := pageData{
 		Token: s.csrf, Nonce: base64.StdEncoding.EncodeToString(nonce), Notice: notices[code],
-		NoticeBad: code == "bad_token" || code == "autostart_fail" || strings.HasPrefix(code, "e_"),
+		NoticeBad: code == "bad_token" || code == "autostart_fail" || code == "locked" || strings.HasPrefix(code, "e_"),
+		Unlocked:  s.present(r),
 		Status:    st, Settings: set, Catalog: Catalog, Providers: st.Providers,
 		KeyStoreNote: s.opts.KeyStoreNote, KeyStoreName: keyStoreName(),
 		CustomURL: set.Providers["custom"].BaseURL, DefaultModel: set.Providers[set.DefaultProvider].DefaultModel,
@@ -207,7 +219,7 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 // Form problems, by code (never the submitted text).
 var formErrors = map[string]string{
 	"e_provider": "Choose a provider from the list.",
-	"e_key":      "That key does not look right (empty, too long, or it contains spaces). Copy it again from your provider.",
+	"e_key":      "That key does not look right (too short, too long, an example key, or it contains spaces). Copy it again from your provider.",
 	"e_url":      "The address for \"Other\" must start with https:// and must not contain a user name, password, ? or #.",
 	"e_model":    "The model name is not valid.",
 	"e_number":   "Limits must be 0 or a positive whole number, and the wait time between 5 and 600 seconds.",
@@ -233,6 +245,9 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 	if !s.checkCSRF(r) {
 		s.log.Printf("settings save refused: bad token")
 		redirect(w, r, "bad_token")
+		return
+	}
+	if !s.requirePresence(w, r, "settings save") {
 		return
 	}
 	set := s.settings.Get()
@@ -340,6 +355,9 @@ func (s *Server) handleForget(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, "bad_token")
 		return
 	}
+	if !s.requirePresence(w, r, "key delete") {
+		return
+	}
 	id := r.PostFormValue("provider")
 	if _, ok := ProviderByID(id); !ok {
 		redirect(w, r, "e_provider")
@@ -372,6 +390,9 @@ func (s *Server) handleRulesUpload(w http.ResponseWriter, r *http.Request) {
 	if !s.checkCSRF(r) {
 		s.log.Printf("rulebook upload refused: bad token")
 		redirect(w, r, "bad_token")
+		return
+	}
+	if !s.requirePresence(w, r, "rulebook upload") {
 		return
 	}
 	if s.opts.DataDir == "" {
@@ -460,6 +481,9 @@ func (s *Server) handleRulesForget(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if !s.checkCSRF(r) {
 		redirect(w, r, "bad_token")
+		return
+	}
+	if !s.requirePresence(w, r, "rulebook removal") {
 		return
 	}
 	if err := DeleteRulebook(s.opts.DataDir); err != nil {
