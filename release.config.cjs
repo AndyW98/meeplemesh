@@ -33,7 +33,9 @@ module.exports = {
       // merges its SHA-256 lines into SHA256SUMS.txt before the inspection.
       prepareCmd: './scripts/build-release.sh ${nextRelease.version} && '
         + './connector/scripts/release.sh ${nextRelease.version} && '
-        + 'python3 .github/scripts/verify-release-zip.py dist ${nextRelease.version}',
+        + 'python3 .github/scripts/verify-release-zip.py dist ${nextRelease.version} && '
+        // Audit SA-9 (#75): no key-shaped content inside any built asset or archive member.
+        + 'python3 scripts/scan_secrets.py archives dist',
     }],
     // The version lives only in the tag and the built bundle (no tracked version file), so only
     // the generated changelog is committed back.
