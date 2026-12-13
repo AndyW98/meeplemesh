@@ -295,7 +295,7 @@ describe("sdk/host/generic_mode in the runtime (mocked end to end)", function()
         assert.equal(1, #mock.requests)
         local text = rt:on_save()
         local data = JSON.decode(text)
-        assert.equal(2, data.sections.sandbox.version)
+        assert.equal(3, data.sections.sandbox.version)
         assert.same({ version = 1, active = "Red", actions = 0 }, data.sections.generic)
         assert.equal(1, #data.sections.sandbox.allowed_buttons)
         for _, s in ipairs(fake.all_secrets()) do assert.is_nil(text:find(s, 1, true), s) end
