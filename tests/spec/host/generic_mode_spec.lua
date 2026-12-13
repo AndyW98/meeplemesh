@@ -214,6 +214,21 @@ describe("sdk/host/generic_mode in the runtime (mocked end to end)", function()
         assert.matches("!object N", env.broadcast[#env.broadcast].message)
     end)
 
+    it("says the connection test failed instead of 'AI ready' while paused (#103)", function()
+        start()
+        assert.matches("not tested yet", set_ui.mm_gen_ai_status.value)
+        rt.panel.test = { state = "failed", text = "Failed (timeout)", level = "error" }
+        rt.panel:render()
+        click("mm_gen_next")
+        while rt:current_game().active_seat() ~= "Red" do click("mm_gen_next") end
+        assert.equal("The last connection test failed: fix the connection or test again before Start AI.",
+            set_ui.mm_gen_ai_status.value)
+        rt.panel.test = { state = "ok", text = "Connected", level = "ok" }
+        click("mm_gen_next")
+        while rt:current_game().active_seat() ~= "Red" do click("mm_gen_next") end
+        assert.equal("AI ready: press Start AI to let the AI seats play.", set_ui.mm_gen_ai_status.value)
+    end)
+
     it("asks the host, waits for the answer (Start AI does not resend), then asks the model again", function()
         local g = start()
         mock:queue(reply({ verb = "ask", question = "Which area is mine?" }))
