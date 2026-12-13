@@ -199,7 +199,16 @@ func OpenKeyStore(dir, mode string) (KeyStore, string, error) {
 		return nil, "", fmt.Errorf("unknown key store %q (use auto, os or file)", mode)
 	}
 	if osStoreAvailable() {
-		return osStore{}, "", nil
+		// SA-5 (#72): keys left in the fallback file move into the OS store.
+		note := ""
+		if moved, err := MigrateFileKeys(dir, osStore{}); err != nil {
+			return newFileStore(dir), "Keys are still kept in a file only your user account can read: " +
+				"moving them into the system credential store failed (" + err.Error() + ").", nil
+		} else if moved > 0 {
+			note = fmt.Sprintf("Moved %d key(s) from the key file into the system credential store "+
+				"and deleted the file.", moved)
+		}
+		return osStore{}, note, nil
 	}
 	return newFileStore(dir), "The system credential store is not available on this computer, " +
 		"so keys are kept in a file only your user account can read.", nil
@@ -219,4 +228,58 @@ func osStoreAvailable() bool {
 	case <-time.After(5 * time.Second):
 		return false
 	}
+}
+
+// MigrateFileKeys moves every key in dir's fallback key file (keys.json) into dst and
+// then removes the file (SA-5, #72). It is all or nothing: every key must be written
+// and read back unchanged; otherwise the keys written so far are deleted from dst
+// again, the file is left as it was, and an error is returned (the caller keeps using
+// the file). Returns how many keys were moved. Errors never contain a key.
+func MigrateFileKeys(dir string, dst KeyStore) (int, error) {
+	f := newFileStore(dir)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, err := os.Stat(f.path); errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	m, err := f.load()
+	if err != nil {
+		return 0, err
+	}
+	var written []string
+	rollback := func(err error) (int, error) {
+		for _, p := range written {
+			_ = dst.Delete(p)
+		}
+		return 0, err
+	}
+	for provider, key := range m {
+		if key == "" {
+			continue
+		}
+		if err := dst.Set(provider, key); err != nil {
+			return rollback(err)
+		}
+		written = append(written, provider)
+		if got, err := dst.Get(provider); err != nil || got != key {
+			return rollback(errors.New("a key could not be read back from the system credential store"))
+		}
+	}
+	return len(written), removeFileWiped(f.path)
+}
+
+// removeFileWiped overwrites a file with zeros before deleting it. This is best effort:
+// on SSDs and copy-on-write file systems old blocks may survive an overwrite.
+func removeFileWiped(path string) error {
+	if fi, err := os.Stat(path); err == nil {
+		if w, err := os.OpenFile(path, os.O_WRONLY, 0); err == nil {
+			_, _ = w.Write(make([]byte, fi.Size()))
+			_ = w.Sync()
+			_ = w.Close()
+		}
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("could not delete the key file")
+	}
+	return nil
 }
