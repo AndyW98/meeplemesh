@@ -73,7 +73,10 @@ const (
 	MaxTimeoutSeconds     = 600
 	MaxCap                = 100_000_000
 	MaxKeyLength          = 512
-	MaxModelLength        = 200
+	// MinKeyLength: every supported provider's keys are far longer (SA-10, #74); a
+	// shorter value is a typo, a truncated paste or a placeholder.
+	MinKeyLength   = 20
+	MaxModelLength = 200
 )
 
 // DefaultSettings: OpenAI selected, no caps, start with computer off.
@@ -119,7 +122,30 @@ func ValidateKey(key string) (string, error) {
 			return "", errors.New("the key contains spaces or unusual characters; copy it again")
 		}
 	}
+	if len(key) < MinKeyLength {
+		return "", errors.New("the key is too short; copy the whole key again")
+	}
+	if isPlaceholderKey(key) {
+		return "", errors.New("that looks like an example, not a real key; copy your key from your provider")
+	}
 	return key, nil
+}
+
+// placeholderParts are pieces of example keys from documentation and templates.
+var placeholderParts = []string{
+	"your-api-key", "your_api_key", "yourapikey", "your-key", "your_key", "api-key-here", "api_key_here",
+	"insert", "replace", "placeholder", "changeme", "example", "dummy", "xxxxxxxx", "...", "<", ">", "{", "}",
+}
+
+// isPlaceholderKey reports example keys and keys made of one repeated character (SA-10).
+func isPlaceholderKey(key string) bool {
+	lower := strings.ToLower(key)
+	for _, p := range placeholderParts {
+		if strings.Contains(lower, p) {
+			return true
+		}
+	}
+	return strings.Count(key, key[:1]) == len(key)
 }
 
 // ValidateModel checks a model name.
