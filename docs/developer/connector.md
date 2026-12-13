@@ -98,8 +98,10 @@ TTS (host Lua) --http://127.0.0.1:47326/p/openai/v1/chat/completions--> Connecto
 | `POST /v1/chat/completions` | TTS | forwarded to the default provider |
 | `POST /p/ID/v1/chat/completions` | TTS | forwarded to provider ID, only if it is set up |
 | `GET /` | browser | settings page |
-| `POST /settings/save`, `POST /settings/forget`, `GET /settings/diagnostics` | settings page | CSRF token required |
-| `POST /settings/rules` (multipart form), `POST /settings/rules/forget` | settings page | CSRF token required: upload or replace the rulebook, remove it |
+| `POST /settings/unlock` | settings page | CSRF token and the settings code from the Connector window: sets the presence cookie (SA-3, #71) |
+| `POST /settings/save`, `POST /settings/forget` | settings page | CSRF token **and** presence cookie required |
+| `GET /settings/diagnostics` | settings page | CSRF token required (no secrets, no settings code) |
+| `POST /settings/rules` (multipart form), `POST /settings/rules/forget` | settings page | CSRF token **and** presence cookie required: upload or replace the rulebook, remove it |
 | anything else | | 404 JSON |
 
 Chat requests must be `application/json`, at most 2 MiB, one JSON object with a
@@ -146,12 +148,23 @@ info, query or fragment). None has been called with a real key (see
   permissions (`%AppData%` is private to the user by default; not verified).
   The settings page shows a yellow notice with the file path when the fallback
   is used.
+- **Migration (SA-5, #72):** when the OS store answers at start and a
+  `keys.json` is left from an earlier fallback, every key is written to the OS
+  store and read back; only if all succeed is the file overwritten with zeros
+  and deleted (best effort: SSDs and copy-on-write file systems may keep old
+  blocks). If any key fails, the keys already written are removed from the OS
+  store again, the file is left untouched and the Connector keeps using it,
+  with a notice. Mocked in Go tests (`keystore_test.go`); **UNVERIFIED** with
+  the real Windows Credential Manager, macOS Keychain and Secret Service
+  (checklist C-11).
 - Data folder: `os.UserConfigDir()/MeepleMesh Connector` (`%AppData%`,
   `~/Library/Application Support`, `~/.config`), holding `settings.json`
   (non-secret), `usage.json` (daily counters), the rulebook files below when
   one is loaded and, for the fallback only, `keys.json`.
 - A key is pasted into a password field on the settings page, trimmed,
-  checked for length/spaces, stored, and never shown again (the page shows
+  checked (at least 20 and at most 512 characters, no spaces, not an
+  example such as `your-api-key`, `<...>`, `xxxxxxxx` or one repeated
+  character; SA-10, #74), stored, and never shown again (the page shows
   "Key saved"). It is never logged, never in a response, never in the status.
 
 ### Caps and timeout
@@ -278,7 +291,20 @@ Served only on 127.0.0.1. Every request passes a guard that refuses:
   user's quota).
 
 State-changing requests and diagnostics need a **per-launch random token**
-(32 bytes) embedded in the page and compared in constant time. The page sets
+(32 bytes) embedded in the page and compared in constant time.
+
+The token only stops other web pages: any program on this computer can read
+the page. So **settings changes also need user presence** (SA-3, #71): at
+start the Connector prints a six-digit **settings code** in its own window
+(`Options.Presence`, the console; never the log ring, diagnostics, status or
+any HTTP answer). `POST /settings/unlock` with the right code sets a random
+`mm_presence` cookie (HttpOnly, SameSite=Strict, valid until the Connector
+stops); save, key delete, rulebook upload and rulebook removal refuse requests
+without it (`/?n=locked`). Five wrong codes replace the code with a new one,
+printed in the window. A program that can only send HTTP requests cannot
+complete this; software that can read the user's screen or console can (see
+the threat model). A future build without a console window must show the code
+somewhere only the user sees. The page sets
 a strict Content-Security-Policy (nonce scripts/styles, `form-action 'self'`,
 `frame-ancestors 'none'`), `X-Frame-Options: DENY` and `Cache-Control:
 no-store`. Notices are chosen from a fixed table; request text is never
@@ -490,6 +516,8 @@ save; never record keys.
 | C-7 | From another computer on the LAN, open `http://<host-ip>:47326/` | connection refused | not yet run |
 | C-8 | "Start the Connector when I log in" on, log out and in; then off | starts at login without opening the browser (key set); entry removed when off | not yet run |
 | C-9 | Copy diagnostics | report in clipboard, no key, no full paths of personal folders beyond the data folder | not yet run |
+| C-11 | Run once with `--key-store=file`, save a key, then start normally on a system with a working OS store | page notice "Moved 1 key(s) ..."; key in the OS store; `keys.json` gone (SA-5, #72) | not yet run |
+| C-12 | Open the settings page, try **Save** before unlocking, then unlock with the window's code | "Settings are locked", then saves work; the code is not in **Copy diagnostics** (SA-3, #71) | not yet run (checked on Linux with curl against a real binary only) |
 | C-10 | Rulebook: upload a `.md` file, reload the page, then remove it | "Loaded: <file name> — <n> sections."; the rulebook section stays on the Connector; "Rulebook removed." and "No rulebook loaded." after removal | not yet run |
 | T-1 | TTS: open the panel in a new save | setup guide opens with three choices | not yet run |
 | T-2 | Cloud provider, Connector not running | "not running" and steps; download address can be copied (P09 URL-3) | not yet run |
