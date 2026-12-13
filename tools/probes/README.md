@@ -53,7 +53,7 @@ only exercised in a Linux container against local stand-ins (see
 | P01 | `p01_lua_runtime.lua` | nothing | LUA-1..LUA-8, LUA-11 |
 | P02 | `p02_script_size.lua` | nothing | LUA-9 (object scripts) |
 | P03 | `p03_script_state.lua` | save and reload | SP-3, SP-4, SP-5, SEC-2 |
-| P04 | `p04_webrequest_basics.lua` | `probe_server.py` | WR-1..WR-8, WR-16..WR-19, WR-21 |
+| P04 | `p04_webrequest_basics.lua` | `probe_server.py` | WR-1..WR-8, WR-16..WR-21, SA-7 (redirects with `Authorization`, #73) |
 | P05 | `p05_webrequest_timing.lua` | `probe_server.py` | WR-10..WR-13 |
 | P06 | `p06_webrequest_size_stream.lua` | `probe_server.py` | WR-14, WR-15 |
 | P07 | `p07_ui_privacy.lua` | ideally a second client; `scan_save.py` | UI-1..UI-9, UI-11, SEC-1..SEC-4 |
@@ -96,7 +96,12 @@ only exercised in a Linux container against local stand-ins (see
   `LuaScriptState` and that the MEMONLY marker is absent.
 - **P04**: compare the probe server's console with the TTS output. For
   `custom POST json+auth`, record `authorization_present` and
-  `authorization_length` (expected 31), never the value.
+  `authorization_length` (expected 31), never the value. For each
+  `redirect <code> same|other` line (audit SA-7, #73), record whether the
+  request was followed, `authorization_present` after the redirect, the
+  method `/inspect` saw, and `url after`. `other` is a different host for
+  TTS (127.0.0.1 to localhost); `authorization_present=true` there means
+  TTS re-sends the header to another host.
 - **P05**: if the 60 s request succeeds, rerun with `LONG_DELAY_S` 120 and 300.
 - **P06**: the 32 MiB step may take a while; record time and any freeze.
 - **P07**: after step 4, run `scan_save.py` on the save and paste its output.
