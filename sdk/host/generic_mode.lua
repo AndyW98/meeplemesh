@@ -55,6 +55,7 @@ local seats = require("sdk.ui.seats")
 local generic_section = require("sdk.ui.generic_section")
 local adjudication_section = require("sdk.ui.adjudication_section")
 local agent_messages = require("sdk.agents.messages")
+local host_panel_mod = require("sdk.ui.host_panel")
 local tts_api = require("sdk.tts_api")
 
 local M = {}
@@ -540,7 +541,8 @@ function M.new(options)
                 ai, level = active .. " reached " .. max_actions .. " actions this turn: Continue or Next seat.",
                     "warning"
             elseif s.current then
-                ai = "AI thinking (" .. tostring(s.current.seat) .. ")."
+                local endpoint = panel and host_panel_mod.endpoint_label(panel.config and panel.config.base_url)
+                ai = agent_messages.thinking(s.current.seat, s.current.waited_s, endpoint)
             end
             return {
                 turn = turn, ai = ai, ai_level = level, ai_running = not s.paused,

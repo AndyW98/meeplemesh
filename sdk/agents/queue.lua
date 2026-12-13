@@ -847,6 +847,10 @@ function Queue:in_flight()
     if not d or not d.request then return nil end
     local out = {}
     for k, v in pairs(d.request) do out[k] = v end
+    if type(d.started_at) == "number" then
+        local ok, now = pcall(self.clock)
+        if ok and type(now) == "number" then out.waited_s = math.max(0, now - d.started_at) end
+    end
     return out
 end
 
