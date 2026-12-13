@@ -405,12 +405,21 @@ No certificates, keys or signing secrets are in the repository.
 
 - `sdk/connector/client.lua` probes `GET /meeplemesh/status` on 47326-47329,
   validates `app` and `api`, and exposes `check` and `models`. The first port
-  (last known, else 47326) gets two 30 s attempts before any other port is
-  tried, because TTS holds a request to a new address while its network-access
-  prompt is open and asks again for every new port (#86); the other ports get
-  3 s each (at most 69 s per probe). A first port that only timed out is
-  reported as `waiting` (the guide says to click Allow, #87); a new probe
-  abandons the previous one. Requests use the same WebRequest
+  (last known, else 47326) gets two 30 s attempts, because TTS holds a request
+  to a new address while its network-access prompt is open and asks again for
+  every new port (#86). If it only timed out, the probe stops there and reports
+  `waiting` (the guide says to click Allow, #87): it never moves on to the
+  other ports while a prompt may be open (#105). The other ports (3 s each) are
+  tried only after the first port answered without the Connector. The guide's
+  automatic re-checks (`quick`) try them only when another program answered on
+  the first port, so a stopped Connector costs one address per check, not a
+  new prompt per port over time (#105). A new probe abandons the previous one.
+- When the Connector cannot bind any candidate port it names each port and the
+  reason (in use, or access denied: on Windows possibly a reserved range, see
+  `netsh interface ipv4 show excludedportrange protocol=tcp`) and exits (#105).
+- While an AI request has run `THINKING_NOTICE_S` (10 s) without an answer, the
+  game window's "AI thinking" line names the address to allow in TTS's network
+  prompt (`sdk/agents/messages.lua`, #105). Requests use the same WebRequest
   transport as the providers; no key is ever sent.
 - `sdk/ui/connect_flow.lua` is a host-panel section (`controller:add_section`).
   The **Setup guide** button (always visible) opens an overlay with three

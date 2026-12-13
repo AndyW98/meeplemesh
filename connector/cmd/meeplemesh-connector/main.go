@@ -95,7 +95,7 @@ func run() int {
 	listener, p, err := connector.ListenLoopback(ports)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "The MeepleMesh Connector could not start:", err)
-		fmt.Fprintln(os.Stderr, "Close other programs using these ports, or start it with --port <number>.")
+		fmt.Fprintln(os.Stderr, connector.BindHelp(connector.CandidatePorts))
 		return 1
 	}
 	srv.SetPort(p)

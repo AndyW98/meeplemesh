@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -94,11 +96,39 @@ func TestListenLoopbackOnlyWithFallback(t *testing.T) {
 	if !addr.IP.IsLoopback() || addr.IP.String() != "127.0.0.1" {
 		t.Fatalf("bound to %s", addr.IP)
 	}
-	if _, _, err := ListenLoopback([]int{busyPort}); err == nil || !strings.Contains(err.Error(), "busy") {
-		t.Fatalf("expected busy error, got %v", err)
+	_, _, err = ListenLoopback([]int{busyPort})
+	want := strconv.Itoa(busyPort) + ": in use by another program"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("expected %q in the error, got %v", want, err)
 	}
 	if DefaultPort != CandidatePorts[0] {
 		t.Fatal("default port must be the first candidate")
+	}
+}
+
+func TestBindReasonAndHelp(t *testing.T) {
+	cases := map[string]error{
+		"in use by another program": fmt.Errorf("listen: %w", syscall.EADDRINUSE),
+		"access denied (on Windows, possibly a reserved port range)": errors.New(
+			"listen tcp4 127.0.0.1:47326: bind: An attempt was made to access a socket in a way forbidden by its access permissions."),
+		"strange": errors.New("strange"),
+	}
+	for want, err := range cases {
+		if got := BindReason(err); got != want {
+			t.Errorf("BindReason(%v) = %q, want %q", err, got, want)
+		}
+	}
+	if got := BindReason(errors.New("bind: Only one usage of each socket address is normally permitted.")); got != "in use by another program" {
+		t.Errorf("windows in-use text: %q", got)
+	}
+	help := BindHelp(CandidatePorts)
+	for _, s := range []string{"47326, 47327, 47328, 47329", "excludedportrange", "--port"} {
+		if !strings.Contains(help, s) {
+			t.Errorf("help lacks %q: %s", s, help)
+		}
+	}
+	if _, _, err := ListenLoopback([]int{0, -1}); err == nil || err.Error() != "no port to try" {
+		t.Errorf("no ports: %v", err)
 	}
 }
 
