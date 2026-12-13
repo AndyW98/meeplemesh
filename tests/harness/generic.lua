@@ -112,6 +112,21 @@ function M.scripted_model(options)
         if plan == "ask" and n == 0 then
             return tool_reply({ verb = "ask", question = "Which region may I use this turn?" })
         end
+        if plan == "talk" then
+            -- #93/#18/#19: a private message to the other AI seat, a note, then end the turn.
+            -- An off-turn reply decision (the other seat) answers with one public say.
+            if prompt:find("It is NOT your turn", 1, true) then
+                model.acted[seat] = n -- an off-turn reply is not one of the turn's actions
+                return tool_reply({ verb = "say", message = "Heard you." })
+            end
+            if n == 0 then
+                return tool_reply({ verb = "say", to = seat == "Red" and "Blue" or "Red",
+                    message = "PRIVATE-" .. seat .. "-" .. model.requests .. " let us share Region 2" })
+            elseif n == 1 then
+                return tool_reply({ verb = "note", note = "Offered a deal on Region 2", keep = true })
+            end
+            return tool_reply({ verb = "end_turn" })
+        end
         if (options.mistakes or 0) > 0 and rng:int(1, 100) <= options.mistakes then
             model.mistakes_made = model.mistakes_made + 1
             if rng:int(1, 2) == 1 then
@@ -244,6 +259,9 @@ end
 -- figure move; a reload round scripts Red's question. Both cannot run in one round, so
 -- the objection check would fail for a reason that is not a product bug.
 function M.check_schedule(options)
+    if options.talk_every ~= nil and (type(options.talk_every) ~= "number" or options.talk_every < 1) then
+        error("harness schedule: --talk-every must be a positive number", 0)
+    end
     local every, at = options.object_every, options.save_load_at
     if every and every > 0 and at and at >= 1 and at <= (options.rounds or 6) and at % every == 0 then
         error(string.format("harness schedule: round %d is both an objection round (--object-every %d) "
@@ -277,8 +295,15 @@ function M.play(options)
         model.plan = { Red = "normal", Blue = "normal" }
         local objecting = options.object_every and r % options.object_every == 0
         local reload = options.save_load_at == r
+        local talking = options.talk_every and r % options.talk_every == 0 and not objecting and not reload
         if objecting then model.plan = { Red = "object", Blue = "pass" } end
         if reload then model.plan.Red = "ask" end
+        if talking then
+            model.plan = { Red = "talk", Blue = "talk" }
+            -- MOCK: Green, a player, speaks to Red in public chat before Red's turn
+            _G.onChat("@Red your move, please", s.green)
+        end
+        local prompts_before = #model.prompts
         local snapshot = positions(fake)
         local chat_before = #public_chat(s.env)
         if r == 1 and model.requests ~= before_requests then problem("the AI acted before a seat had the turn") end
@@ -348,6 +373,30 @@ function M.play(options)
                 round.reverted = moved == 0
                 if s.attr("mm_gen_ai", "text") ~= "Pause AI" then problem("the AI did not go on after the revert") end
             end
+        end
+        if talking then
+            -- The private message reached Blue's prompt only; never public chat; Red saw Green's "@Red".
+            local token, red_heard = nil, false
+            for i = prompts_before + 1, #model.prompts do
+                local p = model.prompts[i]
+                if p.seat == "Red" and p.text:find("Green (to you, in public chat): your move, please", 1, true) then
+                    red_heard = true
+                end
+            end
+            for _, line in ipairs(public_chat(s.env)) do
+                if line:find("PRIVATE%-") then problem("a private message reached public chat") end
+            end
+            for i = prompts_before + 1, #model.prompts do
+                local p = model.prompts[i]
+                token = token or p.text:match("(PRIVATE%-Red%-%d+)")
+                if p.seat ~= "Blue" and p.seat ~= "Red" and p.text:find("PRIVATE-", 1, true) then
+                    problem("a private message reached a third seat")
+                end
+            end
+            if not red_heard then problem("Red did not see Green's @Red message") end
+            if not token then problem("Red's private message did not reach Blue") end
+            round.talked = true
+            report.talks = (report.talks or 0) + 1
         end
         round.ok = #round.problems == 0
         report.rounds[r] = round
