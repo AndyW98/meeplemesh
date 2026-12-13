@@ -63,6 +63,10 @@ function World:make_object(params)
     function obj.setPosition(v) moved(v) end
     function obj.setPositionSmooth(v, _collide, _fast) moved(v) end
     function obj.setRotation(v) obj.rotation = copy_vec(v) end
+    function obj.getRotation()
+        local r = obj.rotation or { x = 0, y = 0, z = 0 }
+        return { x = r.x, y = r.y, z = r.z }
+    end
     function obj.setLock(b) obj.locked = b end
     function obj.setName(n) obj.name = n end
     function obj.setColorTint(c) obj.tint = c end

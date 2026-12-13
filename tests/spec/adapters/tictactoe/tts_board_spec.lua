@@ -75,6 +75,65 @@ describe("adapters/tictactoe/tts_board (mocked)", function()
         assert.is_false(board:revert("nope", "cell1", "not a piece"))
     end)
 
+    describe("upright check (#104)", function()
+        local function with_timer()
+            return tts_board.new({ game = game, registry = reg, guard = guard, api = {
+                spawn = function(p) return spawnObject(p) end, get = getObjectFromGUID, all = getAllObjects,
+                after = function(fn, seconds) Wait.time(fn, seconds) end,
+            } })
+        end
+
+        it("tells a tipped piece from one turned on the spot", function()
+            assert.is_false(tts_board.is_tipped({ x = 0, y = 0, z = 0 }))
+            assert.is_false(tts_board.is_tipped({ x = 359, y = 135, z = 2 }))
+            assert.is_true(tts_board.is_tipped({ x = 90, y = 0, z = 0 }))
+            assert.is_true(tts_board.is_tipped({ x = 0, y = 0, z = 271 }))
+            assert.is_false(tts_board.is_tipped(nil))
+        end)
+
+        it("stands a pawn up in its home slot after spawning and after a reset", function()
+            board = with_timer()
+            board:sync()
+            env.wait:advance(0) -- spawn callbacks: pieces bound
+            local o3 = world:by_memo("mm_ttt:o3")
+            o3.rotation = { x = 88, y = 0, z = 0 } -- MOCK: fell over while settling
+            o3.position = { x = o3.position.x + 0.4, y = 1.0, z = o3.position.z }
+            env.wait:advance(tts_board.SETTLE_SECONDS)
+            assert.same({ x = 0, y = 0, z = 0 }, o3.rotation)
+            assert.same(layout.home_position("o3"), o3.position)
+            assert.is_true(guard:is_suppressed(o3.guid))
+            -- New game moves pieces home: the check runs again
+            local seat = game.seat_of("O")
+            game.apply({ actor = game.seat_of("X"), params = { cell = 1 }, expected_revision = game.revision() })
+            game.apply({ actor = seat, params = { cell = 5 }, expected_revision = game.revision() })
+            board:sync()
+            local o1 = world:by_memo("mm_ttt:o1")
+            o1.rotation = { x = 0, y = 0, z = 95 }
+            env.wait:advance(tts_board.SETTLE_SECONDS)
+            assert.same({ x = 0, y = 0, z = 0 }, o1.rotation)
+            assert.same(layout.target_position("o1", game.piece_cell("o1")), o1.position)
+        end)
+
+        it("gives up after a few tries on a piece that keeps falling, and does nothing without a timer", function()
+            board = with_timer()
+            board:sync()
+            env.wait:advance(0)
+            local o2 = world:by_memo("mm_ttt:o2")
+            local moves = o2.moves
+            for _ = 1, 6 do
+                o2.rotation = { x = 90, y = 0, z = 0 }
+                env.wait:advance(tts_board.SETTLE_SECONDS)
+            end
+            assert.equal(1 + tts_board.SETTLE_TRIES, o2.moves - moves)
+            local o4 = world:by_memo("mm_ttt:o4")
+            o2.rotation = { x = 0, y = 0, z = 0 }
+            o4.rotation, o4.held_by_color = { x = 90, y = 0, z = 0 }, "Blue"
+            assert.equal(0, board:settle()) -- never taken out of a player's hand
+            local plain = tts_board.new({ game = game, registry = reg, guard = guard, api = api() })
+            assert.is_false(plain:schedule_settle())
+        end)
+    end)
+
     it("rebinds pieces by memo after GUIDs change, and stops after dispose", function()
         board:sync()
         env.wait:advance(0)

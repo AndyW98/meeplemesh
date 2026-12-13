@@ -28,7 +28,11 @@ M.ORIGIN = { x = 0, y = 1.5, z = 0 }
 M.SPACING = 2.5     -- distance between cell centres
 M.TOLERANCE = 1.15  -- how far from a cell centre a drop still counts (< SPACING / 2)
 M.HOME_X = 6.5      -- X pieces wait at -HOME_X, O pieces at +HOME_X
-M.HOME_STEP = 1.5
+-- Distance between home slots. 2.0, not 1.5 (#104): an O pawn at scale 1.4
+-- left little room to its neighbour, and a pawn tipped over in its slot after
+-- spawning and after New game on a live table (owner report, v1.6.0). The
+-- physical cause was not isolated; tts_board also stands tipped pieces up.
+M.HOME_STEP = 2.0
 M.MEMO_PREFIX = "mm_ttt:"
 
 M.PIECE_TYPES = {
