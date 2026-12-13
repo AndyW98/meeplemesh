@@ -33,6 +33,7 @@ M.HANDLERS = { "onLoad", "onSave", "onDestroy", "onPlayerConnect", "onPlayerDisc
     "onObjectDrop", "onObjectStateChange", "onChat", "mmUiClick", "mmUiEndEdit", "mmUiKeyEndEdit" }
 
 M.DELAY = 0.5 -- seconds before a scripted answer arrives (TTS callbacks are asynchronous)
+M.MAX_RECOVERIES = 8 -- host Retry/Next-seat sequences per round before the round counts as stuck
 
 local function read(path)
     local fh = assert(io.open(path, "rb"))
@@ -239,12 +240,25 @@ local function public_chat(env)
     return parts
 end
 
+--- Reject scenario schedules that collide (#106). An objection round scripts Red's one
+-- figure move; a reload round scripts Red's question. Both cannot run in one round, so
+-- the objection check would fail for a reason that is not a product bug.
+function M.check_schedule(options)
+    local every, at = options.object_every, options.save_load_at
+    if every and every > 0 and at and at >= 1 and at <= (options.rounds or 6) and at % every == 0 then
+        error(string.format("harness schedule: round %d is both an objection round (--object-every %d) "
+            .. "and the save/load round (--save-load-at %d); choose a save/load round that is not a "
+            .. "multiple of %d", at, every, at, every), 0)
+    end
+end
+
 --- Play `rounds` rounds (Red's turn, then Blue's). Returns a report:
 -- { rounds = { { ok, actions, objected, reverted, asked, reloaded, problems } }, requests, mistakes,
 --   transcript = public chat lines, leaks = n }.
 function M.play(options)
     options = options or {}
     local rounds = options.rounds or 6
+    M.check_schedule(options)
     local fake = fake_table.new()
     local model = M.scripted_model(options)
     local s = boot(fake, model)
@@ -292,11 +306,21 @@ function M.play(options)
         elseif s.attr("mm_gen_q_row_1", "active") == "true" then
             problem("unexpected question")
         end
-        -- a stuck action: Retry once, then pass the turn on
-        if s.attr("mm_gen_retry", "active") == "true" then
+        -- Host recovery for every blocked seat (#107): the seat that gets the turn after a
+        -- Next seat may be stuck too. Retry once (it must send a new request), then pass the
+        -- turn on (it must move the turn), for each blocked seat in turn, within a bound.
+        for _ = 1, M.MAX_RECOVERIES do
+            if s.attr("mm_gen_retry", "active") ~= "true" then break end
+            local blocked, sent = turn_of(s), model.requests
             s.click("mm_gen_retry")
+            if model.requests == sent then problem("Retry AI move sent no request for " .. blocked) end
             settle(s)
-            if s.attr("mm_gen_retry", "active") == "true" then s.click("mm_gen_next") end
+            if s.attr("mm_gen_retry", "active") == "true" and turn_of(s) == blocked then
+                s.click("mm_gen_next")
+                if turn_of(s) == blocked then problem("Next seat did not move the turn from " .. blocked) end
+                round.recoveries = (round.recoveries or 0) + 1
+                settle(s)
+            end
         end
         if turn_of(s) == "Red" or turn_of(s) == "Blue" then settle(s) end
         if turn_of(s) ~= "White" then problem("the turn did not come back to White (" .. turn_of(s) .. ")") end

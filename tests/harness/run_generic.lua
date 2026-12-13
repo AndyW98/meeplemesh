@@ -30,6 +30,12 @@ while i <= #arg do
     i = i + 2
 end
 
+local valid, why = pcall(harness.check_schedule, options)
+if not valid then
+    io.stderr:write(tostring(why) .. "\n")
+    os.exit(2)
+end
+
 local first = harness.play(options)
 local second = harness.play(options)
 
