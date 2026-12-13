@@ -202,6 +202,16 @@ host then either:
 - `q:retry(id)`: back to the model, counters reset.
 - `q:cancel(id)`.
 
+### Reply decisions (#93, #19)
+
+A game mode may return decisions of `kind = "reply"` from `g.pending()` for
+seats that do not have the turn (the generic mode does this when someone speaks
+to an AI seat). The runtime keys wanted decisions by seat, so a seat has at
+most one live decision; a reply goes through the same queue, tags, timeouts,
+pause and stale-discard rules as a turn. The adapter sees `envelope.kind` and
+restricts a reply to actions that change nothing on the table (in the generic
+sandbox: `say`, `note`, `pass`). See [the sandbox](sandbox.md#table-talk-notes-and-takeover-93-18-19-20).
+
 ### Controls
 
 | Call | Effect |

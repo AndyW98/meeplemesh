@@ -15,6 +15,8 @@
 --       on_question = function(q) ... show the question to the host / players ... end,
 --       event_log = state:log(),       -- optional sdk/state/eventlog: one entry per AI move
 --       adjudicator = q,               -- optional sdk/board/adjudicate queue for objections
+--       seats = { "White", "Red", ... }, -- optional: seats a private `say` may address (#18)
+--       on_message = function(m) ... deliver a private say to a human / wake an AI seat ... end,
 --   }))
 --   queue_mod.new({ adapter = adapter, ... })
 --   queue:add_seat("Red", { schema = actions.SCHEMA, system_prompt = actions.system_prompt(), ... })
@@ -48,6 +50,15 @@
 -- next observation says whether it happened. Only buttons the host marked
 -- "direct" (allow_button(guid, button, "direct")) are pressed by
 -- MeepleMesh itself, through execute.live_exec (never a getVar route).
+--
+-- Table talk and memory (#93, #18, #19; sdk/sandbox/talk, sdk/sandbox/memory):
+-- the view adds table_talk (recent public chat and announced moves),
+-- messages_for_you (messages addressed to this seat: "@Red ..." from public
+-- chat, or a private say from another seat), your_private_messages (what this
+-- seat said privately) and your_notes (its own bounded notes). `say` and
+-- `note` are not moves: say posts filtered text (announce.filter, SA-11) to
+-- everyone, or delivers it privately to ONE seat (on_message); note stores a
+-- note only this seat sees. Both are MeepleMesh bookkeeping, never game rules.
 
 local reader = require("sdk.sandbox.reader")
 local handles_mod = require("sdk.sandbox.handles")
@@ -56,6 +67,9 @@ local actions = require("sdk.sandbox.actions")
 local execute = require("sdk.sandbox.execute")
 local announce = require("sdk.sandbox.announce")
 local suppress_mod = require("sdk.board.suppress")
+local talk_mod = require("sdk.sandbox.talk")
+local memory_mod = require("sdk.sandbox.memory")
+local codec = require("sdk.providers.codec")
 local tts_api = require("sdk.tts_api")
 
 local M = {}
@@ -71,6 +85,8 @@ M.MAX_ANSWER = 300      -- bytes of one answer
 M.MAX_ALLOWED = 200     -- allowed button entries
 M.MOVE_ENTITY_PREFIX = "ai_move_"
 M.DISPUTE_ACTION = "ai_move"
+M.SAID = "said"              -- apply() result of a say/note: not a move, the seat may act again
+M.REPLY_KIND = "reply"       -- decision kind off the seat's turn (#19): only say, note, pass
 
 local function default_clock()
     local now = tts_api.field(rawget(_G, "Time"), "time")
@@ -167,6 +183,21 @@ function M.new(options)
     local pending, answered = {}, {}      -- seat -> question; seat -> list of answered
     local question_seq = 0
     local last_error = nil
+    local talk = talk_mod.new()
+    local memory = memory_mod.new()
+
+    local function seat_names()
+        local list = options.seats
+        if type(list) == "function" then
+            local ok, v = pcall(list)
+            list = ok and v or nil
+        end
+        local out = {}
+        for _, x in ipairs(type(list) == "table" and list or {}) do
+            if talk_mod.valid_seat(x) then out[#out + 1] = x end
+        end
+        return out
+    end
 
     local function emit_announce(text, info)
         if type(options.on_announce) == "function" then pcall(options.on_announce, text, info) end
@@ -292,9 +323,16 @@ function M.new(options)
         return ok and type(z) == "table" and z or {}
     end
 
-    local function context(records)
+    local function context(records, reaction)
         return actions.context({ records = records, handles = handles, zones = zones(),
-            private_areas = options.private_areas, button_allowed = button_allowed })
+            private_areas = options.private_areas, button_allowed = button_allowed,
+            seats = seat_names(), reaction = reaction })
+    end
+
+    -- Text of the view for note relevance (handles, areas, chat), bounded.
+    local function view_text(view)
+        local ok, text = pcall(codec.encode, { view.areas, view.your_hand, view.table_talk, view.messages_for_you })
+        return ok and type(text) == "string" and string.sub(text, 1, 20000) or ""
     end
 
     --- The seat's view (plain data). Reads the live table each call. Notes
@@ -332,6 +370,17 @@ function M.new(options)
         elseif q then
             view.notes[#view.notes + 1] = "You asked: " .. q.question .. " (still waiting for an answer)"
         end
+        local said = talk:view(seat)
+        view.table_talk = said.table_talk
+        view.messages_for_you = said.messages_for_you
+        view.your_private_messages = said.your_private_messages
+        local recalled = memory:recall(seat, view_text(view))
+        view.your_notes = recalled.notes
+        if recalled.dropped > 0 or (recalled.more or 0) > 0 then
+            view.notes[#view.notes + 1] = "Your notes: " .. #recalled.notes .. " shown"
+                .. ((recalled.more or 0) > 0 and (", " .. recalled.more .. " less relevant not shown") or "")
+                .. (recalled.dropped > 0 and (", " .. recalled.dropped .. " old notes dropped") or "") .. "."
+        end
         return view
     end
 
@@ -342,7 +391,8 @@ function M.new(options)
     -- (false, feedback for this seat's own prompt).
     function adapter.validate(seat, envelope, _revision)
         if type(envelope) ~= "table" then return false, "no action" end
-        local plan, why = actions.check(seat, envelope.params, context(read()))
+        local plan, why = actions.check(seat, envelope.params,
+            context(read(), envelope.kind == M.REPLY_KIND))
         if not plan then return false, why end
         return true
     end
@@ -415,6 +465,40 @@ function M.new(options)
         return false, M.PRESS_PENDING
     end
 
+    -- say (#93, #18): filtered text to everyone (chat + public log) or privately
+    -- to one seat (its inbox; on_message delivers it to a human or wakes an AI).
+    local function say(plan, envelope, records)
+        local private = announce.private_strings(records, options.private_areas)
+        local text, redacted = announce.filter(plan.message, private)
+        text = talk_mod.clean(text, actions.MAX_MESSAGE) or announce.WITHHELD
+        if plan.to == "all" then
+            talk:public(plan.seat, text, "ai")
+            emit_announce(plan.seat .. " says: " .. text, { seat = plan.seat, verb = "say", audience = "all" })
+            log_event("ai_message", { actor = plan.seat, to = "all", redacted = redacted or nil })
+        else
+            talk:direct(plan.to, plan.seat, text, true)
+            log_event("ai_message", { actor = plan.seat, to = plan.to, private = true, redacted = redacted or nil })
+            if type(options.on_message) == "function" then
+                pcall(options.on_message, { from = plan.seat, to = plan.to, text = text, private = true,
+                    reaction = envelope.kind == M.REPLY_KIND })
+            end
+        end
+        last_error = nil
+        return true, M.SAID
+    end
+
+    -- note (#19): the seat's own memory; nobody else sees it.
+    local function note(plan)
+        local n, why = memory:add(plan.seat, plan.note, { pinned = plan.keep })
+        if not n then
+            last_error = "note: " .. tostring(why)
+            return false, last_error
+        end
+        log_event("ai_note", { actor = plan.seat, kept = plan.keep or nil })
+        last_error = nil
+        return true, M.SAID
+    end
+
     --- Carry out a queue envelope { id, actor, kind, expected_revision,
     -- idempotency_key, params } as physical moves. Returns true, or
     -- false plus a reason (nothing is left half-done on false).
@@ -422,12 +506,14 @@ function M.new(options)
         if type(envelope) ~= "table" then return false, "no action" end
         local seat = envelope.actor
         local records = read()
-        local plan, why = actions.check(seat, envelope.params, context(records))
+        local plan, why = actions.check(seat, envelope.params, context(records, envelope.kind == M.REPLY_KIND))
         if not plan then
             last_error = why
             return false, why
         end
         if plan.verb == "ask" then return ask(plan, envelope, records) end
+        if plan.verb == "say" then return say(plan, envelope, records) end
+        if plan.verb == "note" then return note(plan) end
         if plan.verb == "press" and not plan.button.direct then return handoff(plan, envelope) end
         local needs_table = plan.verb ~= "pass" and plan.verb ~= "end_turn"
         if needs_table and not exec then
@@ -447,6 +533,7 @@ function M.new(options)
         remember_move(move)
         last_error = nil
         log_event("ai_move", { actor = seat, action = plan.verb, move = move.id, objects = #entries })
+        talk:public(seat, move.text, "fact")
         emit_announce(move.text, { move_id = move.id, seat = seat, verb = plan.verb, audience = "all" })
         return true
     end
@@ -617,6 +704,71 @@ function M.new(options)
         return close(seat, nil, "host")
     end
 
+    -- Table talk and memory (#93, #18, #19) -------------------------------------
+
+    --- A public chat line from a player at `colour`. "@Seat text" is also put
+    -- in that seat's messages (still public: everyone saw it in chat). Returns
+    -- the addressed seat (or nil) and whether anything was kept.
+    function adapter.record_chat(colour, text)
+        if not talk_mod.valid_seat(colour) or type(text) ~= "string" then return nil, false end
+        local kept = talk:public(colour, text, "chat") ~= nil
+        local name, rest = text:match("^%s*@([%a_%-]+)[%s,:]+(.+)$")
+        local to = nil
+        if name then
+            for _, s in ipairs(seat_names()) do
+                if string.lower(s) == string.lower(name) and s ~= colour then to = s end
+            end
+        end
+        if to then talk:direct(to, colour, rest, false) end
+        return to, kept
+    end
+
+    --- A public fact (for example a person's move) for every seat's table talk.
+    function adapter.record_fact(text, from)
+        return talk:public(talk_mod.valid_seat(from) and from or "Table", text, "fact") ~= nil
+    end
+
+    --- `seat` has seen its messages (after it acted): nothing is "new" next time.
+    function adapter.mark_seen(seat) talk:seen(seat) end
+
+    --- Unseen messages for `seat`.
+    function adapter.unseen_messages(seat) return talk:unseen(seat) end
+
+    --- A note MeepleMesh writes for `seat` (for example after a person played
+    -- for it). Returns the note or (nil, reason).
+    function adapter.add_note(seat, text, pinned)
+        return memory:add(seat, text, { pinned = pinned == true, source = "meeplemesh" })
+    end
+
+    --- Public table talk after sequence `seq` (for a hand-back summary), and the current sequence.
+    function adapter.public_since(seq) return talk:public_since(seq) end
+    function adapter.talk_seq() return talk:last_seq() end
+
+    --- A person moved an object (onObjectDrop from `colour`): a public fact for
+    -- every seat's table talk (#20 manual correction), from public data only.
+    -- Our own scripted moves (inside the suppression guard) are not facts.
+    -- Returns the fact text, or nil when nothing was recorded.
+    function adapter.human_move(colour, guid)
+        if not talk_mod.valid_seat(colour) or not valid_guid(guid) then return nil end
+        if guard:is_suppressed(guid) then return nil end
+        local records = read()
+        local r
+        for _, x in ipairs(records) do if x.guid == guid then r = x end end
+        if not r then return nil end
+        local text
+        if r.hand_owner ~= nil or not observe_mod.is_public(r, options.private_areas) then
+            text = colour .. " moved " .. announce.label(r, handles, options.private_areas, nil) .. "."
+        else
+            text = colour .. " moved " .. announce.label(r, handles, options.private_areas, nil) .. " "
+                .. require("sdk.sandbox.describe").location(r, nil) .. "."
+        end
+        if talk:public(colour, text, "fact") then return text end
+        return nil
+    end
+
+    --- Number of notes `seat` keeps (tests, panel).
+    function adapter.note_count(seat) return memory:count(seat) end
+
     -- Lifecycle ------------------------------------------------------------------
 
     --- A state change replaced an object (onObjectStateChange, audit OBJ-7).
@@ -644,8 +796,18 @@ function M.new(options)
                     kind = a.kind }
             end
         end
-        return { version = 2, handles = handles:serialize(), questions = qs, answered = ans,
-            allowed_buttons = adapter.allowed_buttons(), question_seq = question_seq, move_seq = move_seq }
+        -- Talk and notes (v3): every text through the hidden-name filter, so the
+        -- save holds no hidden name even when a note mentioned one.
+        local private = {}
+        local okr, records = pcall(reader.read, api)
+        if okr and type(records) == "table" then private = announce.private_strings(records, options.private_areas) end
+        local function filter(t)
+            local f = announce.filter(t, private)
+            return f
+        end
+        return { version = 3, handles = handles:serialize(), questions = qs, answered = ans,
+            allowed_buttons = adapter.allowed_buttons(), question_seq = question_seq, move_seq = move_seq,
+            talk = talk:serialize(filter), memory = memory:serialize(filter) }
     end
 
     local function restore_extras(data)
@@ -686,22 +848,30 @@ function M.new(options)
     -- version 2: #16). Strict: anything malformed rejects the whole data and
     -- nothing changes. Returns true or (nil, reason).
     function adapter.restore(data)
-        if type(data) ~= "table" or (data.version ~= 1 and data.version ~= 2) then
+        if type(data) ~= "table" or (data.version ~= 1 and data.version ~= 2 and data.version ~= 3) then
             return nil, "invalid sandbox data"
         end
         local h, err = handles_mod.restore(data.handles)
         if not h then return nil, err end
         local qs, ans, allow = {}, {}, {}
-        if data.version == 2 then
+        if data.version >= 2 then
             qs, ans, allow = restore_extras(data)
             if not qs then return nil, ans end
         end
+        local t, mem = talk_mod.new(), memory_mod.new()
+        if data.version == 3 then
+            t, err = talk_mod.restore(data.talk)
+            if not t then return nil, err end
+            mem, err = memory_mod.restore(data.memory)
+            if not mem then return nil, err end
+        end
+        talk, memory = t, mem
         handles = h
         adapter.handles = h
         pending, answered = qs, ans
         allowed = {}
         for _, b in ipairs(allow) do adapter.allow_button(b.guid, b.button, b.direct and M.DIRECT or M.HANDOFF) end
-        if data.version == 2 then
+        if data.version >= 2 then
             if type(data.question_seq) == "number" and data.question_seq >= 0 then question_seq = data.question_seq end
             if type(data.move_seq) == "number" and data.move_seq >= 0 then move_seq = data.move_seq end
         end
