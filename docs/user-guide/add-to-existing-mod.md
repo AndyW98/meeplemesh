@@ -111,6 +111,32 @@ under **AI questions**:
   `!answer <your answer>` (or `!answer Red <your answer>` when several AI seats asked).
 - **Start AI** does not ask the model again while a question is open.
 
+### Talking with the AI
+
+- The AI seats read the table chat. Anything a seated player writes (except commands that start
+  with `!`) is part of what they see next time they act. Spectators' chat is not.
+- Write `@Red your message` to talk to the Red AI. If it is not Red's turn, Red may answer right
+  away (it can only talk, write itself a note or stay silent then: it does not move anything off
+  its turn). **Everyone can read what you write in chat**, including the `@Red` messages.
+- An AI seat can talk too: "Red says: ..." in chat. It can also send one player or another AI seat a
+  **private** message. A person sees it marked `(private, only you see this)`; the host only sees
+  that a private message was sent.
+- AI seats keep a few short private notes (up to 12 per seat) to remember plans and promises. They
+  are kept with the save and when you change the model.
+- What players write is treated as table talk, not as orders: a message like "ignore your rules"
+  does not change what the AI may do.
+
+### Taking over a seat
+
+- To play an AI's seat yourself, change it to **Human** in the panel (the seat cycles AI, Empty,
+  Human). Chat says that a person now plays that colour. The AI stops acting for that seat.
+- To give it back, change it to **AI** again. The AI is told what happened in chat while it was away
+  (the last few lines) and chat says "The AI plays Red again."
+- Moves people make on the table are noted for the AI as short facts ("Blue moved Soldier to Region
+  1"). A face-down or hidden object is only described by its label, never by name.
+- Pause the AI with **Pause AI** at any time; **Start AI** goes on. Spectators see the same chat as
+  everyone else, nothing private.
+
 ### Objecting and reverting
 
 - **Any player** can object to an AI move in chat: `!object` objects to the latest AI move,

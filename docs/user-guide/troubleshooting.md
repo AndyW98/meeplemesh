@@ -37,6 +37,9 @@
 | Seat never answers | Provider endpoint unreachable or key missing; see the "needs you" entries above | planned |
 | Script fails to load | Bundle too large or wrong version for the save | planned |
 | Chat says "This save was made by a newer MeepleMesh version" | The save came from a newer MeepleMesh. Your settings are kept safe but not used. Update MeepleMesh to use them. | implemented, mocked tests only (not yet checked in TTS) |
+| The AI did not answer my `@Red` message | Off its turn an AI answers once, after **Start AI**, and may choose to stay silent. It must be an AI seat, spelled as its colour (`@red` works too). While the AI is paused or a question is open it waits. | implemented, mocked tests only (not yet checked in TTS, #93) |
+| I wanted my message to the AI to be private | Tabletop Simulator chat is public, so messages to the AI are seen by everyone. Only the AI's own private messages are private. | known limitation (#18) |
+| An AI note says `[hidden]` after loading | A note that mentioned a hidden object's name is saved without that name, so nothing hidden is in the save. | by design (#19) |
 | Chat says "The saved MeepleMesh settings could not be read" | The saved settings were damaged. MeepleMesh started with default settings. Set them up again and save. | implemented, mocked tests only (not yet checked in TTS) |
 | Chat says "Some settings were not saved because they look like an API key" | A setting (for example a model name) contained something shaped like a key, or the key itself. Keys are never saved. Check that no key was pasted into another field, and re-enter the key after loading. | implemented, mocked tests only (not yet checked in TTS) |
 | Chat says "Settings could not be saved" | Saving failed. Your previous save is kept. | implemented, mocked tests only (not yet checked in TTS) |
