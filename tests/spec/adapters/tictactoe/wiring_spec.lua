@@ -81,10 +81,33 @@ describe("tic-tac-toe in mod/global.lua (mocked)", function()
         assert.equal("true", s.ui.attributes.mm_ttt_root.active)
         assert.equal("Game 1: X to move (White)", s.ui.values.mm_ttt_status)
         assert.equal("Start AI", s.ui.attributes.mm_ttt_ai.text)
-        -- #57: the AI is ready but paused, and the line says which button starts it.
-        assert.equal("AI ready: press Start AI to let the AI seats play.", s.ui.values.mm_ttt_ai_status)
+        -- #57: the AI is ready but paused, and the line says which button starts it;
+        -- #103: no connection test has run, so it says that too.
+        assert.equal("AI ready, but the connection is not tested yet: press Test connection, or Start AI to try it.",
+            s.ui.values.mm_ttt_ai_status)
         assert.equal("#FFC857", s.ui.attributes.mm_ttt_ai_status.color)
         assert.equal(0, s.model.requests)
+    end)
+
+    it("does not call the AI seats ready after a failed connection test (#103)", function()
+        human_vs_ai()
+        -- MOCK: a transport that fails every request, as an unreachable endpoint would.
+        s.providers.set_transport({ send = function(_, on_response)
+            on_response({ status = 0, error = "connection refused" })
+            return { cancel = function() return false end }
+        end })
+        s.click("mm_test")
+        s.advance(1)
+        assert.truthy(s.ui.values.mm_test_status:find("^Failed"), s.ui.values.mm_test_status)
+        assert.equal("AI seats: settings valid, but the connection test failed", s.ui.values.mm_start_status)
+        assert.equal("The last connection test failed: fix the connection or test again before Start AI.",
+            s.ui.values.mm_ttt_ai_status)
+        assert.equal("#FF6B6B", s.ui.attributes.mm_ttt_ai_status.color)
+        s.providers.set_transport(s.model)
+        s.click("mm_test")
+        s.advance(1)
+        assert.equal("AI seats: ready (connection tested)", s.ui.values.mm_start_status)
+        assert.equal("AI ready: press Start AI to let the AI seats play.", s.ui.values.mm_ttt_ai_status)
     end)
 
     it("plays human vs AI: a drop is a proposal, the AI answers through the queue", function()

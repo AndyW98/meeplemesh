@@ -131,6 +131,7 @@ function tictactoe_mode.build(sections, api)
                 "warning"
         elseif s.paused then
             ai, level = "AI ready: press Start AI to let the AI seats play.", "warning"
+            if panel and panel.paused_ready_text then ai, level = panel:paused_ready_text() end
         elseif #s.awaiting > 0 then
             local first = agents:first_awaiting()
             ai, level = agent_messages.awaiting(first and first.seat, first and first.reason), "error"

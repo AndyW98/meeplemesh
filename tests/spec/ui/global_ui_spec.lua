@@ -390,7 +390,7 @@ describe("mod/global.lua host panel wiring", function()
         bob.color = "Green" -- not a seat of this game
         onPlayerChangeColor("Green")
         assert.equal("AI", ui.values.mm_seat_Red_info)
-        assert.equal("AI seats: ready", ui.values.mm_start_status)
+        assert.equal("AI seats: settings valid, connection not tested yet", ui.values.mm_start_status)
 
         bob.color = "Red"
         onPlayerChangeColor("Red")

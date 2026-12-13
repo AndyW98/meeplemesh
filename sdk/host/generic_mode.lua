@@ -533,6 +533,7 @@ function M.new(options)
                     "warning"
             elseif s.paused then
                 ai, level = "AI ready: press Start AI to let the AI seats play.", "warning"
+                if panel and panel.paused_ready_text then ai, level = panel:paused_ready_text() end
             elseif #s.awaiting > 0 then
                 ai, level = "An AI action could not be carried out: Retry AI move, or Next seat.", "error"
             elseif active and actions_this_turn >= max_actions then
