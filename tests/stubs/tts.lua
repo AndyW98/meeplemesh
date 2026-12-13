@@ -29,8 +29,13 @@ local saved = nil
 -- type(); docs/developer/tts-api-audit.md LUA-12). Pure Lua 5.2 cannot make
 -- userdata, so this borrows a temporary file handle and gives it its own
 -- metatable (debug.setmetatable sets it for this one object). Test-only.
+-- The file is closed at once (#108): the userdata object stays valid, but it
+-- holds no OS file descriptor, so long in-process batches cannot run out.
+-- (Replacing the metatable also drops the file's __gc, so an open handle
+-- would otherwise stay open until the process exits.)
 function M.userdata(t)
     local handle = assert(io.tmpfile())
+    handle:close()
     debug.setmetatable(handle, {
         __index = t,
         __newindex = t,
