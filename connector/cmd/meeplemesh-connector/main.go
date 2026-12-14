@@ -57,6 +57,7 @@ func run() int {
 		if !*noBrowser && !*background {
 			_ = connector.OpenBrowser(st.SettingsURL)
 			fmt.Println("Opened its settings page:", st.SettingsURL)
+			fmt.Println("To change settings, use the settings code shown in that Connector's window.")
 		}
 		return 0
 	}
@@ -90,12 +91,13 @@ func run() int {
 		Version: version, Settings: settings, Keys: keys, KeyStoreNote: note,
 		Usage: connector.OpenUsage(*dir, nil), Log: logger, Redactor: red,
 		Autostart: connector.PlatformAutostart(exe), DataDir: *dir,
+		Presence: os.Stdout, // the settings code is shown only in this window (SA-3)
 	})
 
 	listener, p, err := connector.ListenLoopback(ports)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "The MeepleMesh Connector could not start:", err)
-		fmt.Fprintln(os.Stderr, "Close other programs using these ports, or start it with --port <number>.")
+		fmt.Fprintln(os.Stderr, connector.BindHelp(connector.CandidatePorts))
 		return 1
 	}
 	srv.SetPort(p)
@@ -113,6 +115,7 @@ func run() int {
 	fmt.Println(" Keep this window open while you play. Close it to stop.")
 	fmt.Println(" Settings page:", srv.SettingsURL())
 	fmt.Println(" Tabletop Simulator connects to http://127.0.0.1:" + fmt.Sprint(p) + "/v1")
+	srv.PrintPresenceCode()
 	fmt.Println("==============================================================")
 	logger.Printf("listening on 127.0.0.1:%d, key store: %s", p, keys.Kind())
 

@@ -77,7 +77,8 @@ M.KEY_WARNING_ENABLED = "Warning: this field is NOT masked. The key is kept in m
 M.CLASS_HINTS = {
     invalid_config = "Check the settings above.",
     network = "Is the server running and the URL right? Check TTS's network access (shield icon, bottom left).",
-    timeout = "No answer in time. Try a longer timeout.",
+    timeout = "No answer in time. If Tabletop Simulator is still asking for network access (shield icon, "
+        .. "bottom left), allow the address and test again; otherwise try a longer timeout.",
     auth = "The endpoint rejected the credentials.",
     rate_limit = "Rate limited by the provider. Wait and retry.",
     server = "The server reported an error.",
@@ -111,6 +112,34 @@ function M.network_hint(label)
     return "Still waiting? Tabletop Simulator may be asking for network access: click the shield icon at "
         .. "the bottom left of the screen and allow " .. where .. ". The test goes on once you answer."
 end
+
+--- Hint after a connection test timed out (#103): the request may have waited
+-- on TTS's network prompt for the whole timeout, so say that before
+-- suggesting a longer timeout.
+function M.timeout_hint(label)
+    if not label then return M.CLASS_HINTS.timeout end
+    return "No answer in time. If Tabletop Simulator is still asking for network access (shield icon, "
+        .. "bottom left), allow " .. label .. " and test again; otherwise try a longer timeout."
+end
+
+--- Seat readiness and connection state in one line (#103). Valid settings are
+-- not the same as a working connection: a failed or missing test is said.
+-- Returns text, level ("ok", "warning", "error", "info").
+M.READY_TEXT = {
+    ok = { "AI seats: ready (connection tested)", "ok" },
+    idle = { "AI seats: settings valid, connection not tested yet", "warning" },
+    testing = { "AI seats: settings valid, testing the connection...", "info" },
+    failed = { "AI seats: settings valid, but the connection test failed", "error" },
+}
+
+--- The line a game panel shows while the AI is paused and could start (#103).
+M.PAUSED_READY_TEXT = {
+    ok = { "AI ready: press Start AI to let the AI seats play.", "warning" },
+    idle = { "AI ready, but the connection is not tested yet: press Test connection, or Start AI to try it.",
+        "warning" },
+    testing = { "Connection test running: wait for its result, then press Start AI.", "info" },
+    failed = { "The last connection test failed: fix the connection or test again before Start AI.", "error" },
+}
 
 -- Secrets live here, keyed weakly by controller, so they are not reachable
 -- by walking or serializing the controller table.
@@ -242,6 +271,21 @@ end
 --- For #5: can AI seats start? Returns ok, reasons.
 function Controller:can_start()
     return host_config.can_start(self.config, self.seat_list, self.occupied)
+end
+
+--- Connection state from the last test: "ok", "failed", "testing" or "idle"
+-- (not tested since the settings last changed). "invalid" counts as failed.
+function Controller:connection_state()
+    local state = self.test and self.test.state or "idle"
+    if state == "invalid" then return "failed" end
+    if state == "ok" or state == "failed" or state == "testing" then return state end
+    return "idle"
+end
+
+--- The paused-and-ready line for a game panel (#103): text, level.
+function Controller:paused_ready_text()
+    local entry = M.PAUSED_READY_TEXT[self:connection_state()]
+    return entry[1], entry[2]
 end
 
 --- Invalidate an in-flight connection test (settings changed or reload).
@@ -409,7 +453,7 @@ end
 ---------------------------------------------------------------------------
 -- Connection test (non-blocking; the provider answers through a callback)
 
-local function describe_result(result, secret)
+local function describe_result(result, secret, label)
     if type(result) ~= "table" then
         return "Test failed: no result", "error"
     end
@@ -427,7 +471,13 @@ local function describe_result(result, secret)
     if err.message and err.message ~= "" then
         text = text .. ": " .. redact(err.message, secret)
     end
-    if M.CLASS_HINTS[class] then text = text .. " " .. M.CLASS_HINTS[class] end
+    if class == "timeout" then
+        -- #103: TTS can hold the request until the host answers its network prompt, and the
+        -- Lua API cannot tell (audit WR-22), so a timeout names the address to allow first.
+        text = text .. " " .. M.timeout_hint(label)
+    elseif M.CLASS_HINTS[class] then
+        text = text .. " " .. M.CLASS_HINTS[class]
+    end
     return redact(text, secret), "error"
 end
 
@@ -453,7 +503,7 @@ function Controller:start_test(player)
         if done then return end
         done = true
         if generation ~= self.generation then return end -- stale: settings changed
-        local text, level = describe_result(result, secrets[self])
+        local text, level = describe_result(result, secrets[self], M.endpoint_label(self.config.base_url))
         self.test = { state = level == "ok" and "ok" or "failed", text = text, level = level }
         self:render()
     end
@@ -565,8 +615,9 @@ function Controller:desired()
 
     local ok, reasons = self:can_start()
     if ok then
-        set(d, IDS.start_status, "value", "AI seats: ready")
-        set(d, IDS.start_status, "color", M.COLORS.ok)
+        local entry = M.READY_TEXT[self:connection_state()]
+        set(d, IDS.start_status, "value", entry[1])
+        set(d, IDS.start_status, "color", M.COLORS[entry[2]] or M.COLORS.info)
     else
         set(d, IDS.start_status, "value", "AI seats can't start: " .. reasons[1]
             .. (#reasons > 1 and (" (+" .. (#reasons - 1) .. " more)") or ""))

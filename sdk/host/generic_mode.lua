@@ -27,6 +27,19 @@
 --   * Questions: an `ask` waits for an answer in the panel (host) or in chat
 --     ("!answer <text>" for questions to the table); the answer goes into the
 --     seat's next view and the decision is asked again.
+--   * Table talk (#93, #18): ordinary player chat goes into every seat's view
+--     (table_talk); "@Red text" also into Red's messages. An AI seat may `say`
+--     something to everyone or privately to one seat: a private message to a
+--     human seat goes to that player only (printToColor), to an AI seat into
+--     its messages; the host only learns that a private message was sent.
+--   * Off-turn replies (#19): a message to an AI seat that does not have the
+--     turn gives it one "reply" decision (say, note or pass only). A reply
+--     sent in a reply decision does not wake the next seat, so two AI seats
+--     cannot keep each other talking.
+--   * Takeover (#20): when the host makes an AI seat Human, a person plays it
+--     (its decisions are cancelled, its memory kept); when it becomes AI again
+--     the seat gets a note with what was said and done at the table meanwhile.
+--     A person's moves are public facts in every seat's table talk.
 --   * Rulebook (#9/#15): in Connector mode the queue's rules_for hook asks the
 --     Connector for excerpts on a generic topic (the seat's last question,
 --     else "turn"); no rulebook means no excerpts and no error.
@@ -55,6 +68,7 @@ local seats = require("sdk.ui.seats")
 local generic_section = require("sdk.ui.generic_section")
 local adjudication_section = require("sdk.ui.adjudication_section")
 local agent_messages = require("sdk.agents.messages")
+local host_panel_mod = require("sdk.ui.host_panel")
 local tts_api = require("sdk.tts_api")
 
 local M = {}
@@ -69,6 +83,9 @@ M.SYSTEM_PROMPT = actions.system_prompt()
 
 M.TURN_INSTRUCTION = "It is your turn. Look at your view and choose ONE action. You may act several times; "
     .. "use end_turn when your turn is over, pass to pass, or ask if the table or the rules are unclear."
+M.REPLY_INSTRUCTION = "It is NOT your turn. Someone spoke to you (see messages_for_you). You may answer with "
+    .. "say (to everyone, or privately to one seat), write a note for yourself, or pass. Do not move anything."
+M.MAX_HANDBACK_LINES = 4
 
 local function chat_all(text)
     local f = rawget(_G, "printToAll")
@@ -145,6 +162,12 @@ function M.new(options)
         local actions_this_turn = (type(saved.actions) == "number" and saved.actions >= 0
             and saved.actions % 1 == 0) and saved.actions or 0
         local paused_for_dispute = false
+        local reply_pending = {}   -- seat -> true: one off-turn reply decision is due (#19)
+        local taken = {}           -- seat -> talk sequence when a person took the seat over (#20)
+        local last_kind = {}       -- seat -> kind seen on the last check
+        for seat, n in pairs(type(saved.taken) == "table" and saved.taken or {}) do
+            if is_seat[seat] and type(n) == "number" then taken[seat] = n end
+        end
         local last_question = {}   -- seat -> filtered question text (memory only, rulebook topic)
         local disputes = {}        -- move id -> adjudication id (memory only)
         local button_rows, button_page, buttons_found = {}, 1, nil
@@ -152,6 +175,7 @@ function M.new(options)
         local state = assert(state_mod.new({ clock = api.clock }))
         local guard = assert(suppress_mod.new({ clock = api.clock }))
         local adapter -- forward: callbacks below run only after build
+        local on_message -- forward (#18)
 
         local function render()
             if api.render then api.render() end
@@ -185,6 +209,22 @@ function M.new(options)
             chat_host(q.seat .. "'s AI asked a question: answer it or skip it in the MeepleMesh panel.")
         end
 
+        -- A private say (#18): to a human seat, that player only; to an AI seat,
+        -- its messages and (unless it was itself a reply) one reply decision.
+        function on_message(m)
+            local kind = api.seat_kind(m.to)
+            if kind == "human" then
+                local f = rawget(_G, "printToColor")
+                if type(f) == "function" then
+                    pcall(f, M.PREFIX .. m.from .. " (private, only you see this): " .. m.text, m.to)
+                end
+            elseif kind == "ai" and m.to ~= active and not m.reaction then
+                reply_pending[m.to] = true
+            end
+            chat_host(m.from .. "'s AI sent " .. m.to .. " a private message.")
+            if api.tick then api.tick() end
+        end
+
         adapter = assert(sandbox.new({
             api = table_api,
             exec = options.exec or execute.live_exec(),
@@ -195,6 +235,14 @@ function M.new(options)
             on_announce = on_announce,
             on_question = on_question,
             event_log = state:log(),
+            seats = function()
+                local out = {}
+                for _, seat in ipairs(seat_list) do
+                    if api.seat_kind(seat) ~= "empty" then out[#out + 1] = seat end
+                end
+                return out
+            end,
+            on_message = function(m) on_message(m) end,
         }))
         if sections.sandbox ~= nil then
             if not adapter.restore(sections.sandbox) then
@@ -254,9 +302,48 @@ function M.new(options)
             return nil
         end
 
+        -- Takeover and hand-back (#20): seen as a seat changing between AI and
+        -- Human in the host panel (checked whenever the runtime asks for work).
+        local function check_kinds()
+            for _, seat in ipairs(seat_list) do
+                local kind = api.seat_kind(seat)
+                local was = last_kind[seat]
+                last_kind[seat] = kind
+                if was == "ai" and kind ~= "ai" then
+                    taken[seat] = taken[seat] or adapter.talk_seq()
+                    reply_pending[seat] = nil
+                end
+                if was ~= nil and was ~= "human" and kind == "human" and taken[seat] then
+                    adapter.record_fact("A person now plays " .. seat .. " instead of the AI.", seat)
+                    chat_all("A person now plays " .. seat .. "; the AI keeps its notes for later.")
+                elseif was ~= "ai" and kind == "ai" and taken[seat] then
+                    local lines = adapter.public_since(taken[seat])
+                    local parts = {}
+                    for i = math.max(1, #lines - M.MAX_HANDBACK_LINES + 1), #lines do
+                        parts[#parts + 1] = (lines[i].kind == "fact" and "" or (lines[i].from .. ": ")) .. lines[i].text
+                    end
+                    adapter.add_note(seat, "A person played for you for a while. Since then"
+                        .. (#parts > 0 and (": " .. table.concat(parts, " / ")) or " nothing was announced")
+                        .. ". Look at the table before you act.", false)
+                    adapter.record_fact("The AI plays " .. seat .. " again.", seat)
+                    chat_all("The AI plays " .. seat .. " again; it was told what happened meanwhile.")
+                    taken[seat] = nil
+                end
+            end
+        end
+
         function g.pending()
-            if active == nil or actions_this_turn >= max_actions then return {} end
-            return { { seat = active, kind = "turn", instruction = M.TURN_INSTRUCTION } }
+            check_kinds()
+            local out = {}
+            if active ~= nil and actions_this_turn < max_actions then
+                out[#out + 1] = { seat = active, kind = "turn", instruction = M.TURN_INSTRUCTION }
+            end
+            for _, seat in ipairs(seat_list) do
+                if reply_pending[seat] and seat ~= active and api.seat_kind(seat) == "ai" then
+                    out[#out + 1] = { seat = seat, kind = sandbox.REPLY_KIND, instruction = M.REPLY_INSTRUCTION }
+                end
+            end
+            return out
         end
 
         -- After a successful AI action (queue event "applied").
@@ -265,6 +352,11 @@ function M.new(options)
             local params = type(action) == "table" and action.params or nil
             local verb = type(params) == "table" and params.verb or nil
             local seat = type(event) == "table" and event.seat or nil
+            if seat then adapter.mark_seen(seat) end
+            if type(action) == "table" and action.kind == sandbox.REPLY_KIND then
+                reply_pending[seat] = nil
+                return
+            end
             if seat ~= active then return end
             if verb == "end_turn" or verb == "pass" then
                 set_turn(next_seat_after(active))
@@ -367,7 +459,18 @@ function M.new(options)
         -- an object script). Handles "!object [N]" and "!answer [Seat] text".
         function g.on_chat(message, colour)
             local c = M.parse_chat(message)
-            if not c then return false end
+            if not c then
+                -- Ordinary chat (#93): table talk for every seat; "@Seat ..." also
+                -- reaches that seat (a reply decision when it is an AI off its turn).
+                if type(colour) == "string" and is_seat[colour] then
+                    local to = adapter.record_chat(colour, message)
+                    if to and to ~= active and api.seat_kind(to) == "ai" then
+                        reply_pending[to] = true
+                        if api.tick then api.tick() end
+                    end
+                end
+                return false
+            end
             if type(colour) ~= "string" or colour == "" or colour == "Grey" then
                 return true -- spectators: ignored
             end
@@ -533,13 +636,15 @@ function M.new(options)
                     "warning"
             elseif s.paused then
                 ai, level = "AI ready: press Start AI to let the AI seats play.", "warning"
+                if panel and panel.paused_ready_text then ai, level = panel:paused_ready_text() end
             elseif #s.awaiting > 0 then
                 ai, level = "An AI action could not be carried out: Retry AI move, or Next seat.", "error"
             elseif active and actions_this_turn >= max_actions then
                 ai, level = active .. " reached " .. max_actions .. " actions this turn: Continue or Next seat.",
                     "warning"
             elseif s.current then
-                ai = "AI thinking (" .. tostring(s.current.seat) .. ")."
+                local endpoint = panel and host_panel_mod.endpoint_label(panel.config and panel.config.base_url)
+                ai = agent_messages.thinking(s.current.seat, s.current.waited_s, endpoint)
             end
             return {
                 turn = turn, ai = ai, ai_level = level, ai_running = not s.paused,
@@ -643,10 +748,18 @@ function M.new(options)
 
         function g.serialize(out)
             out.sandbox = adapter.serialize()
-            out.generic = { version = M.SAVE_VERSION, active = active, actions = actions_this_turn }
+            out.generic = { version = M.SAVE_VERSION, active = active, actions = actions_this_turn,
+                taken = next(taken) and taken or nil }
         end
 
-        function g.on_object_event(kind, _player_color, object_ref, old_guid)
+        function g.on_object_event(kind, player_color, object_ref, old_guid)
+            if kind == "onObjectDrop" and object_ref ~= nil and type(player_color) == "string"
+                and is_seat[player_color] then
+                -- #20: a person's move is a public fact the AI seats see in table talk.
+                local guid = tts_api.call(object_ref, "getGUID")
+                if type(guid) == "string" then adapter.human_move(player_color, guid) end
+                return
+            end
             if kind ~= "onObjectStateChange" or object_ref == nil or type(old_guid) ~= "string" then return end
             local guid = tts_api.call(object_ref, "getGUID")
             if type(guid) == "string" then adapter.on_state_change(old_guid, guid) end

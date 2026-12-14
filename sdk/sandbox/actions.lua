@@ -22,6 +22,13 @@
 --            it (#89): the adapter hands the press off instead of executing it
 --   pass / end_turn
 --   ask      question (to "host" by default, or "players")
+--   say      message (to "all" by default, or one seat colour: a private
+--            message only that seat sees, #93/#18). Not a move.
+--   note     note (a short note for the seat's own memory, #19), keep (pin
+--            it, e.g. a commitment). Not a move; nobody else sees it.
+--
+-- Off the seat's turn (a "reply" decision after someone spoke to it, #19),
+-- only say, note and pass are accepted (ctx.reaction): structural, not a rule.
 --
 -- Structural checks only (no game rules, issue #64): handles resolve to an
 -- object the seat can see, nothing is in another seat's hand or held by
@@ -35,7 +42,11 @@ local security = require("sdk.security.observation")
 
 local M = {}
 
-M.VERBS = { "move", "flip", "rotate", "draw", "play", "take", "put", "press", "pass", "end_turn", "ask" }
+M.VERBS = { "move", "flip", "rotate", "draw", "play", "take", "put", "press", "pass", "end_turn", "ask", "say",
+    "note" }
+M.REACTION_VERBS = { say = true, note = true, pass = true }
+M.MAX_MESSAGE = 240
+M.MAX_NOTE = 200
 M.MAX_OBJECTS = 10
 M.MAX_COUNT = 10
 M.MAX_QUESTION = 300
@@ -49,7 +60,8 @@ M.SCHEMA = {
     type = "object",
     properties = {
         verb = { type = "string", enum = M.VERBS,
-            description = "What to do: move, flip, rotate, draw, play, take, put, press, pass, end_turn or ask." },
+            description = "What to do: move, flip, rotate, draw, play, take, put, press, pass, end_turn, ask, "
+                .. "say (talk at the table) or note (remember something for yourself)." },
         objects = { type = "array", minItems = 1, maxItems = M.MAX_OBJECTS,
             items = { type = "string", minLength = 1, maxLength = 64 },
             description = "Handles of the objects to act on (move, flip, rotate, play, put)." },
@@ -70,8 +82,15 @@ M.SCHEMA = {
                 .. "function name as listed (press)." },
         question = { type = "string", minLength = 1, maxLength = M.MAX_QUESTION,
             description = "A short question when the table or the rules are unclear (ask)." },
-        to = { type = "string", enum = { "host", "players" },
-            description = "Who the question is for (ask; default host)." },
+        to = { type = "string", minLength = 1, maxLength = 32,
+            description = "ask: \"host\" (default) or \"players\". say: \"all\" (default) or one seat "
+                .. "colour for a private message only that seat sees." },
+        message = { type = "string", minLength = 1, maxLength = M.MAX_MESSAGE,
+            description = "What to say at the table (say). Never mention hidden information." },
+        note = { type = "string", minLength = 1, maxLength = M.MAX_NOTE,
+            description = "A short note for your own memory: plans, deals, what you learned (note)." },
+        keep = { type = "boolean",
+            description = "Keep this note above the others, e.g. a promise you made (note)." },
     },
     required = { "verb" },
     additionalProperties = false,
@@ -110,6 +129,8 @@ function M.context(opts)
         zones = zones,
         private_areas = opts.private_areas,
         button_allowed = opts.button_allowed,
+        seats = opts.seats,
+        reaction = opts.reaction == true,
     }
 end
 
@@ -301,6 +322,9 @@ function M.check(seat, params, ctx)
             .. tostring(type(problems) == "table" and problems[1] or "invalid")
     end
     local verb = params.verb
+    if ctx and ctx.reaction and not M.REACTION_VERBS[verb] then
+        return nil, "it is not your turn: you may only say, note or pass now"
+    end
     local plan = { verb = verb, seat = seat, placement = params.placement or "on" }
     local err
     if verb == "move" then
@@ -371,6 +395,30 @@ function M.check(seat, params, ctx)
         end
         plan.question = q
         plan.to = params.to or "host"
+        if plan.to ~= "host" and plan.to ~= "players" then
+            return nil, "to: for ask, \"host\" or \"players\""
+        end
+    elseif verb == "say" then
+        local m = params.message
+        if type(m) ~= "string" or not string.find(m, "%S") then return nil, "message: required for say" end
+        plan.message = m
+        local to = params.to or "all"
+        if to ~= "all" then
+            local known = false
+            for _, s in ipairs(ctx and ctx.seats or {}) do
+                if string.lower(s) == string.lower(to) then
+                    known, to = true, s
+                end
+            end
+            if not known then return nil, "to: for say, \"all\" or a seat colour at this table" end
+            if to == seat then return nil, "to: you cannot send a message to yourself" end
+        end
+        plan.to = to
+    elseif verb == "note" then
+        local n = params.note
+        if type(n) ~= "string" or not string.find(n, "%S") then return nil, "note: required for note" end
+        plan.note = n
+        plan.keep = params.keep == true
     end
     -- pass / end_turn need nothing else.
     return plan

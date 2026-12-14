@@ -1,6 +1,6 @@
 --[[
 MeepleMesh probe P04: WebRequest methods, headers, JSON bodies, status codes,
-host reachability (issue #1, claims WR-1..WR-8, WR-16..WR-19, WR-21)
+host reachability (issue #1, claims WR-1..WR-8, WR-16..WR-21; audit SA-7 / #73)
 
 Prerequisite: on the HOST machine run
     python3 tools/probes/probe_server.py
@@ -105,6 +105,24 @@ function onLoad()
 
     -- WR-8: download=false (is text readable?).
     WebRequest.custom(BASE_URL .. "/chat", "GET", false, "", {}, function(r) summarize("download=false", r) end)
+
+    -- WR-20 / SA-7 (#73): redirects with the dummy Authorization header. "other" moves
+    -- from 127.0.0.1 to localhost, which is a different host for the client. The
+    -- /inspect answer after the redirect says whether Authorization was re-sent
+    -- (authorization_present) and with which method; r.url shows whether `url` changes.
+    for _, code in ipairs({ 301, 302, 303, 307, 308 }) do
+        for _, to in ipairs({ "same", "other" }) do
+            local label = "redirect " .. code .. " " .. to
+            local ok, err = pcall(function()
+                WebRequest.custom(BASE_URL .. "/redirect/" .. code .. "/" .. to, "POST", true, "{\"probe\":1}",
+                    { Authorization = DUMMY_AUTH, ["Content-Type"] = "application/json" }, function(r)
+                        summarize(label, r)
+                        report(label .. ": url after = " .. tostring(r.url))
+                    end)
+            end)
+            if not ok then report(label .. ": threw " .. tostring(err)) end
+        end
+    end
 
     -- WR-LAN and WR-HTTPS (optional).
     if LAN_BASE_URL then

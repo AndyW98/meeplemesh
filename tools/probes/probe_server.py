@@ -15,6 +15,11 @@ Endpoints (all methods accepted unless noted):
   /stream/<n>/<ms>         chunked response: n chunks, one every <ms> ms
   /chat                    fixed OpenAI-style chat-completion JSON (no model call)
   /utf8                    fixed UTF-8 JSON body containing non-ASCII text
+  /redirect/<code>/<to>    redirects (301, 302, 303, 307 or 308) to /inspect on the same
+                           host name (<to> = same) or on the other loopback name
+                           (<to> = other: 127.0.0.1 <-> localhost, a different host for
+                           the client). /inspect then shows whether Authorization was
+                           re-sent after the redirect (audit SA-7, #73).
 
 Usage:
   python3 tools/probes/probe_server.py [--port 8765] [--allow-lan --host <LAN IP>]
@@ -46,6 +51,8 @@ CHAT_RESPONSE = {
     ],
     "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
 }
+
+REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 UTF8_TEXT = "caf\u00e9 \u00fcber \u65e5\u672c \u2713"
 UTF8_RESPONSE = {"text": UTF8_TEXT, "chars": len(UTF8_TEXT), "utf8_bytes": len(UTF8_TEXT.encode("utf-8"))}
@@ -127,6 +134,11 @@ class ProbeHandler(BaseHTTPRequestHandler):
                 self._stream(bounded_int(parts[1], MAX_CHUNKS), bounded_int(parts[2], 60_000))
             elif parts[0] == "chat":
                 self._send(200, CHAT_RESPONSE)
+            elif parts[0] == "redirect" and len(parts) == 3:
+                code = bounded_int(parts[1], 599)
+                if code not in REDIRECT_CODES or parts[2] not in ("same", "other"):
+                    raise ValueError("bad redirect")
+                self._redirect(code, parts[2])
             elif parts[0] == "utf8":
                 self._send(200, UTF8_RESPONSE, "application/json; charset=utf-8")
             else:
@@ -137,6 +149,22 @@ class ProbeHandler(BaseHTTPRequestHandler):
             log("client disconnected early on %s after %.2fs" % (path, time.time() - started))
             return
         log("done %s in %.2fs" % (path, time.time() - started))
+
+    def _redirect(self, code, to):
+        port = self.server.server_address[1]
+        here = (self.headers.get("Host") or "").split(":", 1)[0]
+        if to == "same":
+            host = here or "127.0.0.1"
+        else:
+            host = "localhost" if here != "localhost" else "127.0.0.1"
+        body = json.dumps({"redirect": code, "to": to}).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Location", "http://%s:%d/inspect?after_redirect=%d" % (host, port, code))
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _stream(self, chunks, interval_ms):
         self.send_response(200)

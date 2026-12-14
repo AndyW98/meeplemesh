@@ -300,8 +300,21 @@ function Runtime:agent_events(gen)
             self:render()
         elseif event.type == "request" then
             self:render()
+            -- #105: show the "still waiting" hint once the request has run a while
+            self:render_later(agent_messages.THINKING_NOTICE_S + 1, gen)
         end
     end
+end
+
+--- Render again after `seconds` (TTS Wait), for the same load generation.
+-- No-op without Wait (unit tests without the stubs).
+function Runtime:render_later(seconds, gen)
+    local wait = rawget(_G, "Wait")
+    local time_fn = wait and tts_api.field(wait, "time")
+    if type(time_fn) ~= "function" then return false end
+    return (pcall(time_fn, function()
+        if gen == self.generation then self:render() end
+    end, seconds))
 end
 
 function Runtime:retry_ai()

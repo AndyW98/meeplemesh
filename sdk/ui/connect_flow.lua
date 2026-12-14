@@ -237,7 +237,7 @@ function Flow:schedule(ctrl)
     local generation = self.generation
     self.timer = w.time(function()
         self.timer = nil
-        if generation == self.generation then self:poll(ctrl) end
+        if generation == self.generation then self:poll(ctrl, false, true) end
     end, M.POLL_S)
 end
 
@@ -302,7 +302,9 @@ function Flow:on_probe_wait(ctrl, generation, port)
 end
 
 --- One detection round: find the Connector, then check the chosen provider's key.
-function Flow:poll(ctrl, fresh)
+-- `auto` (the timer's re-checks): a quick probe that tries the other ports only
+-- when another program holds the first one (#105).
+function Flow:poll(ctrl, fresh, auto)
     self.generation = self.generation + 1
     local generation = self.generation
     self.client:probe(self.port, function(found)
@@ -340,7 +342,7 @@ function Flow:poll(ctrl, fresh)
             self:schedule(ctrl)
             ctrl:render()
         end)
-    end, function(port) self:on_probe_wait(ctrl, generation, port) end)
+    end, function(port) self:on_probe_wait(ctrl, generation, port) end, { quick = auto == true })
 end
 
 ---------------------------------------------------------------------------

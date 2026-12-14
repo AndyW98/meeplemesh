@@ -20,6 +20,7 @@ local suppress_mod = require("sdk.board.suppress")
 local reconcile_mod = require("sdk.board.reconcile")
 local adjudicate_mod = require("sdk.board.adjudicate")
 local agent_messages = require("sdk.agents.messages")
+local host_panel_mod = require("sdk.ui.host_panel")
 -- The game adapter (issue #10): the reference tic-tac-toe game.
 local ttt = require("adapters.tictactoe.adapter")
 local ttt_board = require("adapters.tictactoe.tts_board")
@@ -48,6 +49,8 @@ local function tts_board_api()
         spawn = function(params) return spawnObject(params) end,
         get = function(guid) return getObjectFromGUID(guid) end,
         all = function() return getAllObjects() end,
+        -- #104: stand up pieces that tipped over after a spawn or move
+        after = Wait and function(fn, seconds) Wait.time(fn, seconds) end or nil,
     }
 end
 
@@ -131,11 +134,13 @@ function tictactoe_mode.build(sections, api)
                 "warning"
         elseif s.paused then
             ai, level = "AI ready: press Start AI to let the AI seats play.", "warning"
+            if panel and panel.paused_ready_text then ai, level = panel:paused_ready_text() end
         elseif #s.awaiting > 0 then
             local first = agents:first_awaiting()
             ai, level = agent_messages.awaiting(first and first.seat, first and first.reason), "error"
         elseif s.current then
-            ai = "AI thinking (" .. tostring(s.current.seat) .. ")."
+            local endpoint = panel and host_panel_mod.endpoint_label(panel.config and panel.config.base_url)
+            ai = agent_messages.thinking(s.current.seat, s.current.waited_s, endpoint)
         else
             ai = "AI running."
         end

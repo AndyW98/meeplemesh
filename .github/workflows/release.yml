@@ -46,6 +46,7 @@ jobs:
       - name: Tests must pass before releasing
         run: |
           make check
+          python3 scripts/scan_secrets.py history   # audit SA-9 (#75): every commit being released
           npm run verify:bump
 
       # The MeepleMesh Connector binaries (#37) are built by release.config.cjs's prepareCmd
@@ -72,6 +73,7 @@ jobs:
           ./scripts/build-release.sh "$version"
           if [ -x connector/scripts/release.sh ]; then ./connector/scripts/release.sh "$version"; fi
           python3 .github/scripts/verify-release-zip.py dist "$version"
+          if [ -f scripts/scan_secrets.py ]; then python3 scripts/scan_secrets.py archives dist; fi
           # This tag's CHANGELOG.md section, without its heading (inline: older tags lack helper scripts).
           awk -v v="$version" '
             /^## / { if (found) exit; if (index($0, "## " v " ") == 1 || index($0, "## [" v "]") == 1) { found = 1; next } }

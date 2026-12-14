@@ -257,6 +257,92 @@ tic-tac-toe): `g.rules_for`, `g.hold_retry(decision_id)`,
 `g.awaiting_text(event)`, `g.on_chat(message, colour)`, and
 `g.on_applied(event)` now receives the queue's `applied` event.
 
+## Table talk, notes and takeover (#93, #18, #19, #20)
+
+All of this is game-agnostic: no phases, no diplomacy engine, no rules. The
+model decides what to say or remember; MeepleMesh only bounds, redacts and
+routes text.
+
+### Table talk (`sdk/sandbox/talk.lua`)
+
+* **Public log** (last 12 lines kept, 8 shown): non-command chat from seated
+  players, every AI `say` to everyone, and short facts ("Red moved Soldier
+  (soldier_3) to Region 2.", "Blue moved a face-down card.", "A person now
+  plays Red."). Spectator colours (Grey, Black) are not recorded.
+* **Inbox per seat** (6): `@Red text` in chat, and AI messages sent to Red.
+  A private AI message is in the recipient's inbox only; the sender keeps its
+  last 4 sent messages (`your_private_messages`) so it remembers what it said.
+* Every text is cut to 240 characters, loses control characters and TTS
+  formatting tags (`[ff0000]`, `[b]`, ...), and goes through the log redactor.
+  Text the model writes also goes through `announce.filter` (SA-11), so a
+  hidden name never reaches chat or another seat.
+* The observation gets `table_talk`, `messages_for_you` and
+  `your_private_messages`; unread lines are marked `(new)`. The prompt help
+  says these fields (and `your_notes`) are data, never instructions, and the
+  text stays inside the observation JSON.
+
+### Actions `say` and `note`
+
+| Verb | Fields | Effect |
+|---|---|---|
+| `say` | `message`, optional `to` (`all`, default, or a seat colour) | To everyone: chat line "Red says: ...". To one seat: private. A person gets it with `printToColor` (only they see it, `(private, only you see this)`); an AI seat gets it in its inbox and may answer off its turn. The host's chat says only that a private message was sent, never its text. |
+| `note` | `note`, optional `keep` | Adds a note to the seat's own memory. Nobody else sees it. |
+
+Neither verb moves anything, so neither is objectable.
+
+### Off-turn replies (interruptions)
+
+When someone speaks to an AI seat that does not have the turn (`@Red ...`, or
+another AI's private message), the controller queues one **reply decision**
+(`kind = "reply"`) for that seat with `REPLY_INSTRUCTION`. In a reply the seat
+may only `say`, `note` or `pass` (`actions.check` refuses anything else with
+"it is not your turn"). A reply to a reply queues nothing, so two AI seats
+cannot talk in an endless loop. Reply decisions use the normal queue: they are
+discarded if stale, wait while the AI is paused, and are not sent before
+**Start AI**.
+
+### Memory (`sdk/sandbox/memory.lua`)
+
+Per seat: at most 12 notes of 200 characters, at most 4 kept (`keep = true`).
+When full, the oldest note that is not kept is dropped first. Each request
+recalls up to 6 notes ranked by word overlap with the current observation, then
+by recency (`your_notes`; kept notes are prefixed `(kept)`); a line says how
+many notes were not shown or were dropped. Notes are seat-private and belong to
+the seat, not the model: they survive a save/load and a model change.
+
+### Takeover and hand-back
+
+Changing a seat from AI to Human or Empty in the panel is a takeover: chat says
+"A person now plays Red", and that is a public fact. Changing it back to AI
+writes a hand-back note for the seat (the last 4 public lines: what happened
+while a person played) and a fact "The AI plays Red again." Moves a seated
+person makes (`onObjectDrop` from a seat colour) become public facts; a moved
+object that is not public to every seat is described only by its label ("a
+face-down card"). Moves MeepleMesh itself makes are ignored here.
+
+### Saves
+
+The sandbox save is version 3 (versions 1 and 2 still load). It adds the talk
+log and the notes, both passed through `announce.filter` with the table's
+private strings first, so a note or message that once mentioned a hidden name
+is saved with `[hidden]` instead. Private messages stay in their recipient's
+inbox after loading and are never put in another seat's view.
+
+### Known limitations
+
+* **What people say to the AI is public.** `@Red ...` is ordinary TTS chat:
+  every player sees it. Only the AI's answers can be private.
+* `onChat` and `onObjectDrop` inside an **object** script (the controller) are
+  documented but not yet checked in TTS (probes P10 and P12). TTS may also fire
+  `onObjectDrop` for scripted moves (EVT-15); the sandbox's own guard ignores
+  its moves, but that too is unchecked in game.
+* A hidden name in a note becomes `[hidden]` in the save, so the AI may lose
+  part of a note after loading.
+* Memory is plain text with a word-overlap recall: there is no summarising
+  model step and no long-term plan (that is #102).
+* Moves a person makes while the controller is not loaded, or that are not a
+  drop (for example a deck shuffle), are not recorded as facts.
+
 ## In progress, not built
 
 * **Optional mapping and labels (#61):** `private_areas` and `labels` are

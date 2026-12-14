@@ -165,6 +165,26 @@ describe("sdk.ui.connect_flow (Connect a model)", function()
         assert.equal(n, #env.requests)
     end)
 
+    it("re-checks while not running touch only the first port, so no new prompts appear (#105)", function()
+        panel:on_click(host, "mm_connect_open")
+        panel:on_click(host, "mm_flow_choose_cloud")
+        nobody_home() -- the first, full search: refused on every port
+        assert.equal("not_running", flow.state)
+        local seen = {}
+        for _, r in ipairs(env.requests) do seen[r.url:match(":(%d+)/")] = true end
+        assert.is_true(seen["47327"] and seen["47328"] and seen["47329"])
+        local before = #env.requests
+        for _ = 1, 10 do -- ten automatic re-checks
+            env.wait:advance(connect_flow.POLL_S)
+            nobody_home()
+        end
+        assert.equal("not_running", flow.state)
+        assert.equal(before + 10, #env.requests)
+        for i = before + 1, #env.requests do
+            assert.truthy(env.requests[i].url:find(":47326/", 1, true), env.requests[i].url)
+        end
+    end)
+
     it("state: TTS network prompt open -> waiting for Allow, never \"not running\" (#87)", function()
         panel:on_click(host, "mm_connect_open")
         panel:on_click(host, "mm_flow_choose_cloud")
@@ -176,10 +196,10 @@ describe("sdk.ui.connect_flow (Connect a model)", function()
         assert.truthy(values.mm_flow_next:find("connects to 127.0.0.1 (port 47326)", 1, true), values.mm_flow_next)
         assert.truthy(values.mm_flow_next:find("shield icon", 1, true))
         assert.equal(connect_flow.COLORS.warning, attr("mm_flow_status", "color"))
-        -- the whole probe times out (first port twice, then the others): still waiting
+        -- the whole probe times out (first port twice; #105: no other port): still waiting
         for _ = 1, client_mod.PROMPT_ATTEMPTS do env.wait:advance(client_mod.PROMPT_TIMEOUT_S) end
-        for _ = 1, 3 do env.wait:advance(client_mod.TIMEOUT_S) end
         assert.equal("waiting_permission", flow.state)
+        for _, r in ipairs(env.requests) do assert.truthy(r.url:find(":47326/", 1, true), r.url) end
         assert.is_nil(values.mm_flow_status:find("not running", 1, true))
         assert.equal("Waiting for Tabletop Simulator: click Allow in its network prompt.", values.mm_connect_summary)
         -- keeps polling; once the host clicks Allow the Connector answers
