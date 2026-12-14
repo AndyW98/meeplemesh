@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.0](https://github.com/AndyW98/meeplemesh/compare/v1.6.0...v1.7.0) (2026-12-14)
+
+### Features
+
+* table talk, seat memory, takeover and Connector hardening (iteration 5) ([#117](https://github.com/AndyW98/meeplemesh/issues/117)) ([efe34a4](https://github.com/AndyW98/meeplemesh/commit/efe34a42b669cb10f62c542bad60666aca54bab0)), closes [#109](https://github.com/AndyW98/meeplemesh/issues/109) [#110](https://github.com/AndyW98/meeplemesh/issues/110) [#106](https://github.com/AndyW98/meeplemesh/issues/106) [#106](https://github.com/AndyW98/meeplemesh/issues/106) [#107](https://github.com/AndyW98/meeplemesh/issues/107) [#106](https://github.com/AndyW98/meeplemesh/issues/106) [#108](https://github.com/AndyW98/meeplemesh/issues/108)
+
 ## [1.6.0](https://github.com/AndyW98/meeplemesh/compare/v1.5.0...v1.6.0) (2026-12-08)
 
 ### Features
